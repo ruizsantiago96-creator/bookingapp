@@ -30,6 +30,12 @@ In the [Firebase console](https://console.firebase.google.com/project/bookingapp
 
 ## Next implementation stage
 
+To enable hotel publishing, create the default Cloud Firestore database in the
+same Firebase project in production mode, then deploy the checked-in rules with
+`firebase deploy --only firestore:rules --project bookingapp-ff02b`.
+Sign in and use **Agregar hotel** from Home. A signed-in user can publish a
+hotel under their own account.
+
 1. Connect hotel data and bookings to the backend.
 2. Add email verification and any additional sign-in providers you need.
 3. Run `flutterfire configure` again when adding iOS, macOS, or another Firebase service.

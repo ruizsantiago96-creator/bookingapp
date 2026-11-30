@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../auth/auth_service.dart';
+import '../hotels/hotel_repository.dart';
+import 'add_hotel.dart';
 import 'hotel_detail.dart';
 
 class Home extends StatefulWidget {
@@ -49,6 +51,18 @@ class _HomeState extends State<Home> {
   void _openHotelDetail() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const HotelDetail()),
+    );
+  }
+
+  Future<void> _addHotel() async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => AddHotel(repository: FirestoreHotelRepository()),
+      ),
+    );
+    if (!mounted || saved != true) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Hotel guardado.')),
     );
   }
 
@@ -120,6 +134,8 @@ class _HomeState extends State<Home> {
             ),
             const SizedBox(height: 20),
             _accountCard(context),
+            const SizedBox(height: 12),
+            OutlinedButton(onPressed: _addHotel, child: const Text('Agregar hotel')),
             const SizedBox(height: 24),
             ClipRRect(
               borderRadius: BorderRadius.circular(20),

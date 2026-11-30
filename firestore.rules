@@ -1,0 +1,22 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /hotels/{hotelId} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly([
+          'ownerId', 'name', 'location', 'description', 'nightlyRate'
+        ])
+        && request.resource.data.ownerId == request.auth.uid
+        && validText(request.resource.data.name, 120)
+        && validText(request.resource.data.location, 160)
+        && validText(request.resource.data.description, 2000)
+        && request.resource.data.nightlyRate is int
+        && request.resource.data.nightlyRate >= 1
+        && request.resource.data.nightlyRate <= 1000000;
+    }
+  }
+
+  function validText(value, maxLength) {
+    return value is string && value.size() <= maxLength && value.matches('(?s).*[^\\s].*');
+  }
+}
