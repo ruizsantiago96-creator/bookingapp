@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:bookingapp/auth/auth_gate.dart';
 import 'package:bookingapp/auth/auth_service.dart';
+import 'package:bookingapp/hotels/hotel.dart';
+import 'package:bookingapp/hotels/hotel_repository.dart';
 import 'package:bookingapp/pages/home.dart';
 import 'package:bookingapp/pages/hotel_detail.dart';
 import 'package:bookingapp/pages/sign_in.dart';
@@ -57,10 +59,71 @@ class FakeAuthService implements AuthService {
   Future<void> dispose() => _changes.close();
 }
 
+class FakeHotelRepository implements HotelRepository {
+  Hotel? savedHotel;
+
+  @override
+  Stream<List<Hotel>> watchHotels() => Stream.value(const [
+    Hotel(
+      name: 'Hotel Centro',
+      location: 'Puebla',
+      description: 'Habitaciones cerca del centro histórico.',
+      nightlyRate: 1200,
+    ),
+  ]);
+
+  @override
+  Future<void> addHotel(Hotel hotel) async {
+    savedHotel = hotel;
+  }
+}
+
 void main() {
+  testWidgets('Hotel publishing validates and saves the form', (tester) async {
+    final auth = FakeAuthService(
+      initialUser: const AuthUser(email: 'owner@example.com'),
+    );
+    final hotels = FakeHotelRepository();
+    await tester.pumpWidget(
+      MaterialApp(home: AuthGate(authService: auth, hotelRepository: hotels)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Agregar hotel'));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), '  Hotel Sierra  ');
+    await tester.enterText(fields.at(1), 'Oaxaca');
+    await tester.enterText(fields.at(2), 'Habitaciones con vista a la sierra.');
+    await tester.enterText(fields.at(3), '0');
+    final save = find.text('Guardar hotel');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(hotels.savedHotel, isNull);
+
+    await tester.enterText(fields.at(3), '850');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(hotels.savedHotel?.name, 'Hotel Sierra');
+    expect(hotels.savedHotel?.nightlyRate, 850);
+    expect(find.text('Hotel guardado.'), findsOneWidget);
+    await auth.dispose();
+  });
+
   testWidgets('Registration unlocks home and hotel details', (tester) async {
     final auth = FakeAuthService();
-    await tester.pumpWidget(MaterialApp(home: AuthGate(authService: auth)));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(
+          authService: auth,
+          hotelRepository: FakeHotelRepository(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.byType(SignIn), findsOneWidget);
@@ -88,11 +151,12 @@ void main() {
     expect(find.text('Te damos la bienvenida, Alex'), findsOneWidget);
     expect(find.byType(Image), findsOneWidget);
 
-    await tester.scrollUntilVisible(find.text('Un lugar para sentirte en casa'), 200);
+    await tester.scrollUntilVisible(find.text('Hotel Centro'), 200);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Un lugar para sentirte en casa'));
+    await tester.tap(find.text('Hotel Centro'));
     await tester.pumpAndSettle();
     expect(find.byType(HotelDetail), findsOneWidget);
+    expect(find.text('1200 MXN por noche'), findsOneWidget);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -107,7 +171,14 @@ void main() {
 
   testWidgets('Login unlocks home and logout locks it again', (tester) async {
     final auth = FakeAuthService();
-    await tester.pumpWidget(MaterialApp(home: AuthGate(authService: auth)));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(
+          authService: auth,
+          hotelRepository: FakeHotelRepository(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     await tester.enterText(
@@ -138,7 +209,14 @@ void main() {
         displayName: 'Alex',
       ),
     );
-    await tester.pumpWidget(MaterialApp(home: AuthGate(authService: auth)));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(
+          authService: auth,
+          hotelRepository: FakeHotelRepository(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.byType(Home), findsOneWidget);
@@ -151,7 +229,14 @@ void main() {
   ) async {
     final auth = FakeAuthService()
       ..signInError = 'Correo electrónico o contraseña incorrectos.';
-    await tester.pumpWidget(MaterialApp(home: AuthGate(authService: auth)));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(
+          authService: auth,
+          hotelRepository: FakeHotelRepository(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     await tester.enterText(
@@ -190,13 +275,21 @@ void main() {
         displayName: 'Alex',
       ),
     );
-    await tester.pumpWidget(MaterialApp(home: AuthGate(authService: auth)));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(
+          authService: auth,
+          hotelRepository: FakeHotelRepository(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Ver detalles del hotel'), 200);
+    await tester.scrollUntilVisible(find.text('Hotel Centro'), 200);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ver detalles del hotel'));
+    await tester.tap(find.text('Hotel Centro'));
     await tester.pumpAndSettle();
     expect(find.byType(HotelDetail), findsOneWidget);
+    expect(find.text('1200 MXN por noche'), findsOneWidget);
 
     await auth.signOut();
     await tester.pumpAndSettle();

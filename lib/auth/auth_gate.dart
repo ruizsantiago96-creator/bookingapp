@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 
+import '../hotels/hotel_repository.dart';
 import '../pages/home.dart';
 import '../pages/sign_in.dart';
 import '../pages/sign_up.dart';
 import 'auth_service.dart';
 
 class AuthGate extends StatefulWidget {
-  const AuthGate({super.key, this.authService});
+  const AuthGate({super.key, this.authService, this.hotelRepository});
 
   final AuthService? authService;
+  final HotelRepository? hotelRepository;
 
   @override
   State<AuthGate> createState() => _AuthGateState();
@@ -46,7 +48,10 @@ class _AuthGateState extends State<AuthGate> {
           return Navigator(
             key: const ValueKey('authenticated-navigation'),
             onGenerateRoute: (_) => MaterialPageRoute<void>(
-              builder: (_) => Home(authService: _auth),
+              builder: (_) => Home(
+                authService: _auth,
+                hotelRepository: widget.hotelRepository,
+              ),
             ),
           );
         }

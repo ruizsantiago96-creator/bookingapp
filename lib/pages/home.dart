@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 
 import '../auth/auth_service.dart';
+import '../hotels/hotel.dart';
 import '../hotels/hotel_repository.dart';
 import 'add_hotel.dart';
 import 'hotel_detail.dart';
 
 class Home extends StatefulWidget {
-  const Home({super.key, this.authService});
+  const Home({super.key, this.authService, this.hotelRepository});
 
   final AuthService? authService;
+  final HotelRepository? hotelRepository;
 
   @override
   State<Home> createState() => _HomeState();
@@ -17,6 +19,8 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> {
   late final AuthService _auth;
   late final Stream<AuthUser?> _userChanges;
+  late final HotelRepository _hotels;
+  late final Stream<List<Hotel>> _hotelChanges;
   bool _signingOut = false;
 
   @override
@@ -24,6 +28,8 @@ class _HomeState extends State<Home> {
     super.initState();
     _auth = widget.authService ?? FirebaseAuthService();
     _userChanges = _auth.userChanges;
+    _hotels = widget.hotelRepository ?? FirestoreHotelRepository();
+    _hotelChanges = _hotels.watchHotels();
   }
 
   Future<void> _signOut() async {
@@ -48,22 +54,19 @@ class _HomeState extends State<Home> {
     }
   }
 
-  void _openHotelDetail() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const HotelDetail()),
-    );
+  void _openHotelDetail(Hotel hotel) {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => HotelDetail(hotel: hotel)));
   }
 
   Future<void> _addHotel() async {
     final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => AddHotel(repository: FirestoreHotelRepository()),
-      ),
+      MaterialPageRoute(builder: (_) => AddHotel(repository: _hotels)),
     );
     if (!mounted || saved != true) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Hotel guardado.')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Hotel guardado.')));
   }
 
   Widget _accountCard(BuildContext context) {
@@ -135,7 +138,10 @@ class _HomeState extends State<Home> {
             const SizedBox(height: 20),
             _accountCard(context),
             const SizedBox(height: 12),
-            OutlinedButton(onPressed: _addHotel, child: const Text('Agregar hotel')),
+            OutlinedButton(
+              onPressed: _addHotel,
+              child: const Text('Agregar hotel'),
+            ),
             const SizedBox(height: 24),
             ClipRRect(
               borderRadius: BorderRadius.circular(20),
@@ -147,45 +153,35 @@ class _HomeState extends State<Home> {
               ),
             ),
             const SizedBox(height: 24),
-            Text(
-              'Estancia destacada',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
+            Text('Hoteles', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
-            Card(
-              child: InkWell(
-                onTap: _openHotelDetail,
-                borderRadius: BorderRadius.circular(12),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Un lugar para sentirte en casa',
-                        style: Theme.of(context).textTheme.titleMedium,
+            StreamBuilder<List<Hotel>>(
+              stream: _hotelChanges,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const Text('No se pudo cargar el catálogo.');
+                }
+                if (!snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final hotels = snapshot.data!;
+                if (hotels.isEmpty) {
+                  return const Text('Aún no hay hoteles publicados.');
+                }
+                return Column(
+                  children: [
+                    for (final hotel in hotels)
+                      Card(
+                        child: ListTile(
+                          title: Text(hotel.name),
+                          subtitle: Text(hotel.location),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => _openHotelDetail(hotel),
+                        ),
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Próximamente habrá detalles del hotel y disponibilidad en tiempo real.',
-                      ),
-                      const SizedBox(height: 12),
-                      const Row(
-                        children: [
-                          Icon(Icons.location_on_outlined, size: 18),
-                          SizedBox(width: 4),
-                          Text('Explora destinos'),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: _openHotelDetail,
-              child: const Text('Ver detalles del hotel'),
+                  ],
+                );
+              },
             ),
           ],
         ),

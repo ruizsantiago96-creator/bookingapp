@@ -84,7 +84,9 @@ class _AddHotelState extends State<AddHotel> {
             TextFormField(
               controller: _rate,
               enabled: !_saving,
-              decoration: const InputDecoration(labelText: 'Precio por noche (MXN)'),
+              decoration: const InputDecoration(
+                labelText: 'Precio por noche (MXN)',
+              ),
               keyboardType: TextInputType.number,
               validator: (value) {
                 final price = int.tryParse((value ?? '').trim(), radix: 10);

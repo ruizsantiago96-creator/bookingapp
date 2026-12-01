@@ -2,10 +2,10 @@
 
 A Flutter hotel booking app built as a learning project. It follows the early UI stages of [Shivam Gupta's tutorial](https://www.youtube.com/watch?v=04k2G18ozPw). This repository contains independently written code.
 
-## Current milestone: authentication and home
+## Current milestone: authentication and hotel catalog
 
-- Home screen with a local image and a featured stay card.
-- Hotel details screen with placeholder information and amenities.
+- Home screen with a local image and a live Firestore hotel catalog.
+- Hotel publishing and hotel details with the selected listing's data.
 - Sign-up and sign-in with email and password through Firebase Authentication.
 - Password reset email, form validation, and account error messages.
 - The app opens at sign-in (or registration) when there is no active session.
@@ -28,7 +28,7 @@ The local image is stored in `images/` and declared in `pubspec.yaml`.
 
 In the [Firebase console](https://console.firebase.google.com/project/bookingapp-ff02b/authentication/providers), enable **Authentication → Sign-in method → Email/Password** before trying the forms. The **Users** page alone does not enable this provider.
 
-## Next implementation stage
+## Enable the hotel catalog
 
 To enable hotel publishing, create the default Cloud Firestore database in the
 same Firebase project in production mode, then deploy the checked-in rules with
@@ -36,7 +36,9 @@ same Firebase project in production mode, then deploy the checked-in rules with
 Sign in and use **Agregar hotel** from Home. A signed-in user can publish a
 hotel under their own account.
 
-1. Connect hotel data and bookings to the backend.
+## Next implementation stage
+
+1. Connect bookings to the backend.
 2. Add email verification and any additional sign-in providers you need.
 3. Run `flutterfire configure` again when adding iOS, macOS, or another Firebase service.
 
