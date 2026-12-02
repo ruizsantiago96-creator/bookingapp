@@ -83,7 +83,9 @@ class TripsPage extends StatelessWidget {
                 style: TextStyle(color: AppTheme.neutralGray),
               ),
               const SizedBox(height: 24),
-              if (snapshot.connectionState == ConnectionState.waiting &&
+              if (snapshot.hasError)
+                const Text('No se pudieron cargar tus reservas de Firebase.')
+              else if (snapshot.connectionState == ConnectionState.waiting &&
                   !snapshot.hasData)
                 const Center(child: CircularProgressIndicator())
               else if (bookings.isEmpty)

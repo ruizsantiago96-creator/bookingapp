@@ -7,8 +7,13 @@ class WalletException implements Exception {
 }
 
 class InsufficientFundsException extends WalletException {
-  const InsufficientFundsException()
-    : super('Saldo insuficiente en tu billetera para cubrir esta estancia.');
+  const InsufficientFundsException({int? available, int? requiredTotal})
+    : super(
+        available == null || requiredTotal == null
+            ? 'Saldo insuficiente en tu billetera para cubrir esta estancia.'
+            : 'Tienes $available MXN en la billetera. La estancia cuesta '
+                  '$requiredTotal MXN. Te faltan ${requiredTotal - available} MXN.',
+      );
 }
 
 class SavedCard {

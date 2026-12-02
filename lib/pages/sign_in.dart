@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../auth/auth_service.dart';
 import '../auth/form_validators.dart';
+import '../theme/app_theme.dart';
 
 class SignIn extends StatefulWidget {
   const SignIn({
@@ -26,8 +27,6 @@ class _SignInState extends State<SignIn> {
   bool _obscure = true;
   String? _error;
 
-  static const Color _inputFill = Color(0xFFECEFF8);
-  static const Color _primaryBlue = Color(0xFF0D6EFD);
 
   @override
   void initState() {
@@ -99,8 +98,8 @@ class _SignInState extends State<SignIn> {
     return InputDecoration(
       hintText: hint,
       filled: true,
-      fillColor: _inputFill,
-      prefixIcon: Icon(icon, color: _primaryBlue),
+      fillColor: AppTheme.inputSoft,
+      prefixIcon: Icon(icon, color: AppTheme.brandWine),
       suffixIcon: suffix,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
@@ -112,7 +111,7 @@ class _SignInState extends State<SignIn> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: _primaryBlue, width: 1.5),
+        borderSide: const BorderSide(color: AppTheme.brandWine, width: 1.5),
       ),
     );
   }
@@ -141,10 +140,10 @@ class _SignInState extends State<SignIn> {
                       height: 138,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: _inputFill,
+                        color: AppTheme.brandBlue,
                         boxShadow: [
                           BoxShadow(
-                            color: _primaryBlue.withValues(alpha: 0.08),
+                            color: AppTheme.brandWine.withValues(alpha: 0.08),
                             blurRadius: 24,
                             offset: const Offset(0, 10),
                           ),
@@ -156,7 +155,7 @@ class _SignInState extends State<SignIn> {
                           Icon(
                             Icons.travel_explore_rounded,
                             size: 68,
-                            color: _primaryBlue.withValues(alpha: 0.9),
+                            color: AppTheme.brandWine.withValues(alpha: 0.9),
                           ),
                           Positioned(
                             right: 22,
@@ -170,7 +169,7 @@ class _SignInState extends State<SignIn> {
                               child: const Icon(
                                 Icons.hotel_rounded,
                                 size: 20,
-                                color: Color(0xFFFF385C),
+                                color: AppTheme.brandWine,
                               ),
                             ),
                           ),
@@ -185,14 +184,14 @@ class _SignInState extends State<SignIn> {
                     style: TextStyle(
                       fontSize: 26,
                       fontWeight: FontWeight.w800,
-                      color: Color(0xFF1A1A1A),
+                      color: AppTheme.brandDark,
                     ),
                   ),
                   const SizedBox(height: 6),
                   const Text(
                     'Ingresa tus datos para continuar.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 14.5, color: Color(0xFF6E6E77)),
+                    style: TextStyle(fontSize: 14.5, color: AppTheme.neutralGray),
                   ),
                   const SizedBox(height: 28),
                   const Text(
@@ -233,7 +232,7 @@ class _SignInState extends State<SignIn> {
                           _obscure
                               ? Icons.visibility_outlined
                               : Icons.visibility_off_outlined,
-                          color: const Color(0xFF6E6E77),
+                          color: AppTheme.neutralGray,
                         ),
                       ),
                     ),
@@ -247,7 +246,7 @@ class _SignInState extends State<SignIn> {
                       child: const Text(
                         '¿Olvidaste tu contraseña?',
                         style: TextStyle(
-                          color: Color(0xFF2B2B2B),
+                          color: AppTheme.brandDark,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -278,7 +277,7 @@ class _SignInState extends State<SignIn> {
                       height: 50,
                       child: FilledButton(
                         style: FilledButton.styleFrom(
-                          backgroundColor: _primaryBlue,
+                          backgroundColor: AppTheme.brandWine,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
@@ -309,7 +308,7 @@ class _SignInState extends State<SignIn> {
                     children: [
                       const Text(
                         '¿No tienes una cuenta? ',
-                        style: TextStyle(color: Color(0xFF555555)),
+                        style: TextStyle(color: AppTheme.neutralGray),
                       ),
                       GestureDetector(
                         onTap: _busy ? null : widget.onShowSignUp,
@@ -317,7 +316,7 @@ class _SignInState extends State<SignIn> {
                           'Regístrate',
                           style: TextStyle(
                             fontWeight: FontWeight.w800,
-                            color: Color(0xFF1A1A1A),
+                            color: AppTheme.brandDark,
                           ),
                         ),
                       ),

@@ -70,7 +70,7 @@ class _HotelDetailState extends State<HotelDetail> {
                         icon: Icon(
                           isFav ? Icons.favorite : Icons.favorite_border,
                           color: isFav
-                              ? AppTheme.brandCoral
+                              ? AppTheme.brandWine
                               : AppTheme.brandDark,
                         ),
                       ),
@@ -164,12 +164,12 @@ class _HotelDetailState extends State<HotelDetail> {
                     children: [
                       CircleAvatar(
                         radius: 22,
-                        backgroundColor: AppTheme.brandCoral.withValues(
+                        backgroundColor: AppTheme.brandWine.withValues(
                           alpha: 0.14,
                         ),
                         child: Icon(
                           hotel.propertyType.icon,
-                          color: AppTheme.brandCoral,
+                          color: AppTheme.brandWine,
                         ),
                       ),
                       const SizedBox(width: 14),
@@ -270,7 +270,7 @@ class _HotelDetailState extends State<HotelDetail> {
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           decoration: const BoxDecoration(
             color: Colors.white,
-            border: Border(top: BorderSide(color: Color(0xFFEBEBEB))),
+            border: Border(top: BorderSide(color: AppTheme.borderLight)),
           ),
           child: Row(
             children: [

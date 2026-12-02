@@ -10,6 +10,7 @@ import 'favorites_page.dart';
 import 'hotel_detail.dart';
 import 'owner_hotels.dart';
 import 'profile_page.dart';
+import 'travel_ai_page.dart';
 import 'trips_page.dart';
 import 'wallet_page.dart';
 import '../wallet/wallet_models.dart';
@@ -49,11 +50,11 @@ class _HomeState extends State<Home> {
 
   static const List<(String city, String subtitle, IconData icon, Color tint)>
   _featuredPlaces = [
-    ('Cancún', 'Playas y resorts', Icons.beach_access_rounded, Color(0xFF0096C7)),
-    ('Valle de Bravo', 'Cabañas y bosque', Icons.cabin_rounded, Color(0xFF2D6A4F)),
-    ('Oaxaca', 'Hoteles boutique', Icons.villa_rounded, Color(0xFFD97706)),
-    ('Puebla', 'Centro histórico', Icons.account_balance_rounded, Color(0xFF7C3AED)),
-    ('CDMX', 'Depas y suites', Icons.location_city_rounded, Color(0xFFE11D48)),
+    ('Cancún', 'Playas y resorts', Icons.beach_access_rounded, AppTheme.brandBlue),
+    ('Valle de Bravo', 'Cabañas y bosque', Icons.cabin_rounded, AppTheme.brandWine),
+    ('Oaxaca', 'Hoteles boutique', Icons.villa_rounded, AppTheme.brandRose),
+    ('Puebla', 'Centro histórico', Icons.account_balance_rounded, AppTheme.brandBlue),
+    ('CDMX', 'Depas y suites', Icons.location_city_rounded, AppTheme.brandRose),
   ];
 
   @override
@@ -167,6 +168,14 @@ class _HomeState extends State<Home> {
     if (goToTrips == true && mounted) {
       setState(() => _guestTab = 1);
     }
+  }
+
+  void _openTravelAssistant() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TravelAIPage(repository: _hotels),
+      ),
+    );
   }
 
   Future<void> _addHotel() async {
@@ -384,7 +393,7 @@ class _HomeState extends State<Home> {
                             'images/home.jpg',
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => Container(
-                              color: const Color(0xFF1E293B),
+                              color: AppTheme.brandWine,
                             ),
                           ),
                           Container(
@@ -550,6 +559,17 @@ class _HomeState extends State<Home> {
                   ),
                 ),
 
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: FilledButton.icon(
+                      onPressed: _openTravelAssistant,
+                      icon: const Icon(Icons.auto_awesome_outlined),
+                      label: const Text('Asistente de viajes'),
+                    ),
+                  ),
+                ),
+
                 // Categorías híbridas: Todos, Casas, Depas, Cabañas, Playa, Hoteles, Boutique
                 SliverToBoxAdapter(
                   child: SizedBox(
@@ -640,7 +660,7 @@ class _HomeState extends State<Home> {
                         style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFF1A1A1A),
+                          color: AppTheme.brandDark,
                         ),
                       ),
                     ),
@@ -677,7 +697,7 @@ class _HomeState extends State<Home> {
                         style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFF1A1A1A),
+                          color: AppTheme.brandDark,
                         ),
                       ),
                     ),
@@ -692,6 +712,9 @@ class _HomeState extends State<Home> {
                         separatorBuilder: (_, _) => const SizedBox(width: 14),
                         itemBuilder: (context, i) {
                           final place = _featuredPlaces[i];
+                          final foreground = place.$4 == AppTheme.brandWine
+                              ? Colors.white
+                              : AppTheme.brandDark;
                           return InkWell(
                             onTap: () => setState(() {
                               _searchController.text = place.$1;
@@ -703,14 +726,7 @@ class _HomeState extends State<Home> {
                               padding: const EdgeInsets.all(14),
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(20),
-                                gradient: LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [
-                                    place.$4.withValues(alpha: 0.88),
-                                    place.$4.withValues(alpha: 0.62),
-                                  ],
-                                ),
+                                color: place.$4,
                                 boxShadow: [
                                   BoxShadow(
                                     color: place.$4.withValues(alpha: 0.24),
@@ -734,7 +750,7 @@ class _HomeState extends State<Home> {
                                     ),
                                     child: Icon(
                                       place.$3,
-                                      color: Colors.white,
+                                      color: foreground,
                                       size: 20,
                                     ),
                                   ),
@@ -744,16 +760,16 @@ class _HomeState extends State<Home> {
                                     children: [
                                       Text(
                                         place.$1,
-                                        style: const TextStyle(
-                                          color: Colors.white,
+                                        style: TextStyle(
+                                          color: foreground,
                                           fontWeight: FontWeight.w800,
                                           fontSize: 16,
                                         ),
                                       ),
                                       Text(
                                         place.$2,
-                                        style: const TextStyle(
-                                          color: Colors.white70,
+                                        style: TextStyle(
+                                          color: foreground,
                                           fontSize: 12,
                                         ),
                                       ),
@@ -777,7 +793,7 @@ class _HomeState extends State<Home> {
                         style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFF1A1A1A),
+                          color: AppTheme.brandDark,
                         ),
                       ),
                     ),
@@ -852,6 +868,8 @@ class _HomeState extends State<Home> {
                 bottomNavigationBar: _DarkCurvedNavBar(
                   selectedIndex: _ownerTab,
                   onTap: (idx) => setState(() => _ownerTab = idx),
+                  actionLabel: 'Agregar alojamiento',
+                  onAction: _addHotel,
                   items: const [
                     (Icons.maps_home_work_rounded, 'Anuncios'),
                     (Icons.event_note_rounded, 'Reservas'),
@@ -863,7 +881,7 @@ class _HomeState extends State<Home> {
             }
 
             return Scaffold(
-              backgroundColor: const Color(0xFFF8F9FB),
+              backgroundColor: AppTheme.surfaceSoft,
               body: IndexedStack(
                 index: _guestTab,
                 children: [
@@ -893,6 +911,8 @@ class _HomeState extends State<Home> {
               bottomNavigationBar: _DarkCurvedNavBar(
                 selectedIndex: _guestTab,
                 onTap: (idx) => setState(() => _guestTab = idx),
+                actionLabel: 'Abrir asistente de viajes',
+                onAction: _openTravelAssistant,
                 items: const [
                   (Icons.home_rounded, 'Inicio'),
                   (Icons.shopping_bag_rounded, 'Viajes'),
@@ -983,7 +1003,7 @@ class _FeaturedHorizontalCard extends StatelessWidget {
                       ),
                       icon: Icon(
                         isFavorite ? Icons.favorite : Icons.favorite_border,
-                        color: isFavorite ? AppTheme.brandCoral : Colors.white,
+                        color: isFavorite ? AppTheme.brandRose : Colors.white,
                         size: 20,
                       ),
                     ),
@@ -1005,7 +1025,7 @@ class _FeaturedHorizontalCard extends StatelessWidget {
                             style: const TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w800,
-                              color: Color(0xFF1A1A1A),
+                              color: AppTheme.brandDark,
                             ),
                           ),
                         ),
@@ -1015,7 +1035,7 @@ class _FeaturedHorizontalCard extends StatelessWidget {
                           style: const TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w800,
-                            color: Color(0xFF1A1A1A),
+                            color: AppTheme.brandDark,
                           ),
                         ),
                       ],
@@ -1026,7 +1046,7 @@ class _FeaturedHorizontalCard extends StatelessWidget {
                         const Icon(
                           Icons.location_on,
                           size: 17,
-                          color: Color(0xFF0D6EFD),
+                          color: AppTheme.brandWine,
                         ),
                         const SizedBox(width: 4),
                         Expanded(
@@ -1036,7 +1056,7 @@ class _FeaturedHorizontalCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 13.5,
-                              color: Color(0xFF6E6E77),
+                              color: AppTheme.neutralGray,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -1078,12 +1098,12 @@ class _CategoryChipPill extends StatelessWidget {
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: selected ? const Color(0xFF141414) : Colors.white,
+            color: selected ? AppTheme.brandWine : Colors.white,
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
               color: selected
-                  ? const Color(0xFF141414)
-                  : const Color(0xFFE2E4EA),
+                  ? AppTheme.brandWine
+                  : AppTheme.borderLight,
             ),
           ),
           child: Row(
@@ -1092,7 +1112,7 @@ class _CategoryChipPill extends StatelessWidget {
               Icon(
                 icon,
                 size: 17,
-                color: selected ? Colors.white : const Color(0xFF444444),
+                color: selected ? Colors.white : AppTheme.neutralGray,
               ),
               const SizedBox(width: 6),
               Text(
@@ -1100,7 +1120,7 @@ class _CategoryChipPill extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: selected ? Colors.white : const Color(0xFF333333),
+                  color: selected ? Colors.white : AppTheme.brandDark,
                 ),
               ),
             ],
@@ -1116,71 +1136,99 @@ class _DarkCurvedNavBar extends StatelessWidget {
     required this.selectedIndex,
     required this.onTap,
     required this.items,
+    required this.actionLabel,
+    required this.onAction,
   });
 
   final int selectedIndex;
   final ValueChanged<int> onTap;
   final List<(IconData icon, String label)> items;
+  final String actionLabel;
+  final VoidCallback onAction;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFF0F1115),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Stack(
+            alignment: Alignment.topCenter,
             children: [
-              for (var i = 0; i < items.length; i++)
-                Expanded(
-                  child: InkWell(
-                    onTap: () => onTap(i),
-                    borderRadius: BorderRadius.circular(24),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: selectedIndex == i
-                                  ? Colors.white
-                                  : Colors.transparent,
-                            ),
-                            child: Icon(
-                              items[i].$1,
-                              size: 22,
-                              color: selectedIndex == i
-                                  ? const Color(0xFF0F1115)
-                                  : Colors.white70,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            items[i].$2,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: selectedIndex == i
-                                  ? Colors.white
-                                  : Colors.white70,
-                              fontWeight: selectedIndex == i
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
-                          ),
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Material(
+                  color: AppTheme.brandDark,
+                  elevation: 4,
+                  borderRadius: BorderRadius.circular(23),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < items.length; i++) ...[
+                          if (i == items.length ~/ 2)
+                            const SizedBox(width: 54),
+                          Expanded(child: _destination(i)),
                         ],
-                      ),
+                      ],
                     ),
                   ),
                 ),
+              ),
+              SizedBox(
+                width: 49,
+                height: 49,
+                child: FloatingActionButton(
+                  heroTag: null,
+                  tooltip: actionLabel,
+                  backgroundColor: AppTheme.brandRose,
+                  foregroundColor: AppTheme.brandWine,
+                  shape: const CircleBorder(
+                    side: BorderSide(color: AppTheme.brandDark, width: 2),
+                  ),
+                  elevation: 2,
+                  onPressed: onAction,
+                  child: const Icon(Icons.add_rounded, size: 25),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _destination(int index) {
+    final (icon, label) = items[index];
+    final selected = selectedIndex == index;
+    final color = selected ? AppTheme.brandBlue : Colors.white70;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        onTap: () => onTap(index),
+        borderRadius: BorderRadius.circular(16),
+        child: SizedBox(
+          height: 48,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: color, size: 20),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 10.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
             ],
           ),
         ),

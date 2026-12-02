@@ -430,7 +430,7 @@ class _WalletPageState extends State<WalletPage> {
                   gradient: const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [Color(0xFF111827), Color(0xFF1F2937)],
+                    colors: [AppTheme.brandWine, AppTheme.brandDark],
                   ),
                   boxShadow: [
                     BoxShadow(
@@ -444,16 +444,18 @@ class _WalletPageState extends State<WalletPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Saldo disponible',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+                        const Expanded(
+                          child: Text(
+                            'Saldo de prueba disponible',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 12),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
@@ -510,16 +512,16 @@ class _WalletPageState extends State<WalletPage> {
                       children: [
                         for (final preset in const [200, 500, 1000])
                           ActionChip(
-                            backgroundColor: Colors.white.withValues(
-                              alpha: 0.14,
+                            color: WidgetStateProperty.resolveWith(
+                              (states) => states.contains(WidgetState.disabled)
+                                  ? AppTheme.inputSoft
+                                  : AppTheme.brandBlue,
                             ),
-                            side: BorderSide(
-                              color: Colors.white.withValues(alpha: 0.25),
-                            ),
+                            side: BorderSide.none,
                             label: Text(
                               '+\$$preset',
                               style: const TextStyle(
-                                color: Colors.white,
+                                color: AppTheme.brandDark,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -528,12 +530,16 @@ class _WalletPageState extends State<WalletPage> {
                                 : () => _quickTopUp(preset, wallet.cards),
                           ),
                         ActionChip(
-                          backgroundColor: AppTheme.brandCoral,
+                          color: WidgetStateProperty.resolveWith(
+                            (states) => states.contains(WidgetState.disabled)
+                                ? AppTheme.inputSoft
+                                : AppTheme.brandRose,
+                          ),
                           side: BorderSide.none,
                           label: const Text(
                             'Otro monto',
                             style: TextStyle(
-                              color: Colors.white,
+                              color: AppTheme.brandWine,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -608,8 +614,8 @@ class _WalletPageState extends State<WalletPage> {
                           borderRadius: BorderRadius.circular(20),
                           gradient: LinearGradient(
                             colors: isMaster
-                                ? const [Color(0xFF312E81), Color(0xFF6D28D9)]
-                                : const [Color(0xFF0F3460), Color(0xFF1D4ED8)],
+                                ? const [AppTheme.brandWine, AppTheme.charcoalSoft]
+                                : const [AppTheme.brandDark, AppTheme.charcoalSoft],
                           ),
                         ),
                         child: Column(
@@ -724,10 +730,10 @@ class _WalletPageState extends State<WalletPage> {
                             vertical: 6,
                           ),
                           decoration: BoxDecoration(
-                            color: AppTheme.brandCoral.withValues(alpha: 0.09),
+                            color: AppTheme.brandWine.withValues(alpha: 0.09),
                             borderRadius: BorderRadius.circular(20),
                             border: Border.all(
-                              color: AppTheme.brandCoral.withValues(alpha: 0.3),
+                              color: AppTheme.brandWine.withValues(alpha: 0.3),
                             ),
                           ),
                           child: Text(
@@ -735,7 +741,7 @@ class _WalletPageState extends State<WalletPage> {
                             style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
-                              color: AppTheme.brandCoral,
+                              color: AppTheme.brandWine,
                             ),
                           ),
                         ),
@@ -770,7 +776,7 @@ class _WalletPageState extends State<WalletPage> {
                               : Icons.north_east_rounded,
                           color: tx.isPositive
                               ? Colors.green.shade700
-                              : AppTheme.brandCoral,
+                              : AppTheme.brandWine,
                           size: 19,
                         ),
                       ),
@@ -864,7 +870,7 @@ class _HostEarningsBody extends StatelessWidget {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(24),
                     gradient: const LinearGradient(
-                      colors: [Color(0xFF064E3B), Color(0xFF047857)],
+                      colors: [AppTheme.brandWine, AppTheme.charcoalSoft],
                     ),
                   ),
                   child: Column(
@@ -898,7 +904,7 @@ class _HostEarningsBody extends StatelessWidget {
                       FilledButton.icon(
                         style: FilledButton.styleFrom(
                           backgroundColor: Colors.white,
-                          foregroundColor: const Color(0xFF064E3B),
+                          foregroundColor: AppTheme.brandWine,
                         ),
                         onPressed: available > 0
                             ? () => onWithdraw(available)

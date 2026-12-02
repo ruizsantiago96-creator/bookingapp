@@ -106,7 +106,7 @@ class StayUnavailable implements Exception {
 class FirestoreHotelRepository implements HotelRepository {
   static bool _legacyRulesDetected = false;
   static final Set<String> _sessionFavorites = <String>{};
-  static final List<HotelBooking> _sessionTrips = <HotelBooking>[];
+  static final Map<String, List<HotelBooking>> _sessionTrips = {};
   static final Map<String, String?> _sessionProfilePhotos = <String, String?>{};
   static final Map<String, Hotel> _sessionHotelExtras = <String, Hotel>{};
   static final Map<String, WalletState> _sessionWallets =
@@ -150,23 +150,8 @@ class FirestoreHotelRepository implements HotelRepository {
   }
 
   @override
-  Future<void> setRole(AccountRole role) async {
-    final profile = _profileFor(_userId);
-    if (_legacyRulesDetected) {
-      await profile.set({'role': role.name});
-      return;
-    }
-    try {
-      await profile.set({'role': role.name}, SetOptions(merge: true));
-    } on FirebaseException catch (e) {
-      if (e.code == 'permission-denied') {
-        _legacyRulesDetected = true;
-        await profile.set({'role': role.name});
-      } else {
-        rethrow;
-      }
-    }
-  }
+  Future<void> setRole(AccountRole role) =>
+      _profileFor(_userId).set({'role': role.name}, SetOptions(merge: true));
 
   @override
   Stream<String?> watchProfilePhoto() {
@@ -270,8 +255,6 @@ class FirestoreHotelRepository implements HotelRepository {
     final cleanState = next.copyWith(transactions: trimmedTx);
     _sessionWallets[uid] = cleanState;
     _localWalletCtrl.add(null);
-    if (_legacyRulesDetected) return;
-
     try {
       await _profileFor(uid).set({
         'walletBalance': cleanState.balance,
@@ -334,25 +317,41 @@ class FirestoreHotelRepository implements HotelRepository {
   Future<void> topUpWallet(int amount, {SavedCard? card}) async {
     if (amount <= 0) throw const WalletException('Ingresa un monto válido.');
     final uid = _userId;
-    final current = await _currentWalletFor(uid);
     final label = card != null
         ? 'Recarga con ${card.brand} •••• ${card.last4}'
         : 'Recarga de saldo';
     final now = DateTime.now().millisecondsSinceEpoch;
+    final profile = _profileFor(uid);
     final tx = WalletTransaction(
-      id: 'tx-$now',
+      id: profile.parent.doc().id,
       type: 'topup',
       title: label,
       amount: amount,
       timestampMs: now,
     );
-    await _saveWallet(
-      uid,
-      current.copyWith(
-        balance: current.balance + amount,
-        transactions: [tx, ...current.transactions],
-      ),
-    );
+    try {
+      final saved = await FirebaseFirestore.instance.runTransaction<WalletState>(
+        (transaction) async {
+          final snapshot = await transaction.get(profile);
+          final current = _walletFromMap(snapshot.data());
+          final next = current.copyWith(
+            balance: current.balance + amount,
+            transactions: [tx, ...current.transactions.take(29)],
+          );
+          transaction.set(profile, {
+            'walletBalance': next.balance,
+            'walletTransactions': [
+              for (final movement in next.transactions) movement.toMap(),
+            ],
+          }, SetOptions(merge: true));
+          return next;
+        },
+      );
+      _sessionWallets[uid] = saved;
+      _localWalletCtrl.add(null);
+    } on FirebaseException {
+      throw const WalletException('No se pudo guardar la recarga. Intenta de nuevo.');
+    }
   }
 
   @override
@@ -738,7 +737,8 @@ class FirestoreHotelRepository implements HotelRepository {
       void emitMerged() {
         if (controller.isClosed) return;
         final byId = <String, HotelBooking>{
-          for (final t in _sessionTrips) t.id: t,
+          for (final t in _sessionTrips[user.uid] ?? const <HotelBooking>[])
+            t.id: t,
           for (final t in cloudTrips) t.id: t,
         };
         final list = byId.values.toList()
@@ -753,7 +753,7 @@ class FirestoreHotelRepository implements HotelRepository {
           ];
           emitMerged();
         },
-        onError: (_) => emitMerged(),
+        onError: controller.addError,
       );
       final localSub = _localTripsCtrl.stream.listen((_) => emitMerged());
       emitMerged();
@@ -784,16 +784,10 @@ class FirestoreHotelRepository implements HotelRepository {
     final serviceFee = (subtotal * 0.08).round();
     final totalCost = subtotal + hotel.cleaningFee + serviceFee;
 
-    final currentWallet = await _currentWalletFor(user.uid);
-    if (paymentCard == null && currentWallet.balance < totalCost) {
-      throw const InsufficientFundsException();
-    }
-
     final hotelRef = _hotels.doc(hotelId);
     final bookingRef = hotelRef.collection('bookings').doc();
-    final guestTripRef = _profileFor(user.uid)
-        .collection('trips')
-        .doc(bookingRef.id);
+    final profile = _profileFor(user.uid);
+    final guestTripRef = profile.collection('trips').doc(bookingRef.id);
     final nights = [
       for (var day = dates.startDay; day < dates.endDay; day++)
         hotelRef.collection('reservedNights').doc(day.toString()),
@@ -803,10 +797,63 @@ class FirestoreHotelRepository implements HotelRepository {
         ? user.displayName!.trim()
         : (user.email ?? 'Viajero');
 
+    final payload = <String, dynamic>{
+      'guestId': user.uid,
+      'guestName': guestLabel,
+      'guestsCount': guests,
+      'hotelId': hotelId,
+      'hotelName': hotel.name,
+      'hotelLocation': hotel.location,
+      'imageUrl': hotel.imageUrls.isNotEmpty ? hotel.imageUrls.first : null,
+      'propertyType': hotel.propertyType.name,
+      'startDay': dates.startDay,
+      'endDay': dates.endDay,
+      'nightlyRate': hotel.nightlyRate,
+      'cleaningFee': hotel.cleaningFee,
+      'serviceFee': serviceFee,
+      'status': 'confirmed',
+      'createdAt': FieldValue.serverTimestamp(),
+    };
+
+    final payment = WalletTransaction(
+      id: 'pay-${bookingRef.id}',
+      type: 'payment',
+      title: paymentCard == null
+          ? 'Estancia · ${hotel.name}'
+          : 'Pago ${paymentCard.brand} •••• ${paymentCard.last4} · ${hotel.name}',
+      amount: -totalCost,
+      timestampMs: DateTime.now().millisecondsSinceEpoch,
+    );
+
+    Future<Map<String, dynamic>> chargeFields(Transaction transaction) async {
+      final snapshot = await transaction.get(profile);
+      final wallet = _walletFromMap(snapshot.data());
+      if (paymentCard == null && wallet.balance < totalCost) {
+        throw InsufficientFundsException(
+          available: wallet.balance,
+          requiredTotal: totalCost,
+        );
+      }
+      if (paymentCard != null &&
+          !wallet.cards.any((card) => card.id == paymentCard.id)) {
+        throw const WalletException('La tarjeta de prueba ya no está disponible.');
+      }
+      return {
+        'walletBalance': paymentCard == null
+            ? wallet.balance - totalCost
+            : wallet.balance,
+        'walletTransactions': [
+          payment.toMap(),
+          for (final entry in wallet.transactions.take(29)) entry.toMap(),
+        ],
+      };
+    }
+
     try {
       await FirebaseFirestore.instance.runTransaction<void>((
         transaction,
       ) async {
+        final wallet = await chargeFields(transaction);
         final nightCounts = <int>[];
         for (final night in nights) {
           final snap = await transaction.get(night);
@@ -819,26 +866,9 @@ class FirestoreHotelRepository implements HotelRepository {
           nightCounts.add(currentBooked);
         }
 
-        final payload = <String, dynamic>{
-          'guestId': user.uid,
-          'guestName': guestLabel,
-          'guestsCount': guests,
-          'hotelId': hotelId,
-          'hotelName': hotel.name,
-          'hotelLocation': hotel.location,
-          'imageUrl': hotel.imageUrls.isNotEmpty ? hotel.imageUrls.first : null,
-          'propertyType': hotel.propertyType.name,
-          'startDay': dates.startDay,
-          'endDay': dates.endDay,
-          'nightlyRate': hotel.nightlyRate,
-          'cleaningFee': hotel.cleaningFee,
-          'serviceFee': serviceFee,
-          'status': 'confirmed',
-          'createdAt': FieldValue.serverTimestamp(),
-        };
-
         transaction.set(bookingRef, payload);
         transaction.set(guestTripRef, payload);
+        transaction.set(profile, wallet, SetOptions(merge: true));
 
         for (var index = 0; index < nights.length; index++) {
           transaction.set(nights[index], {
@@ -854,6 +884,7 @@ class FirestoreHotelRepository implements HotelRepository {
       await FirebaseFirestore.instance.runTransaction<void>((
         transaction,
       ) async {
+        final wallet = await chargeFields(transaction);
         for (final night in nights) {
           if ((await transaction.get(night)).exists) {
             throw const StayUnavailable();
@@ -866,6 +897,8 @@ class FirestoreHotelRepository implements HotelRepository {
           'nightlyRate': hotel.nightlyRate,
           'createdAt': FieldValue.serverTimestamp(),
         });
+        transaction.set(guestTripRef, payload);
+        transaction.set(profile, wallet, SetOptions(merge: true));
         for (var index = 0; index < nights.length; index++) {
           transaction.set(nights[index], {
             'bookingId': bookingRef.id,
@@ -875,7 +908,8 @@ class FirestoreHotelRepository implements HotelRepository {
       });
     }
 
-    _sessionTrips.insert(
+    final sessionTrips = _sessionTrips.putIfAbsent(user.uid, () => []);
+    sessionTrips.insert(
       0,
       HotelBooking(
         id: bookingRef.id,
@@ -893,29 +927,7 @@ class FirestoreHotelRepository implements HotelRepository {
         serviceFee: serviceFee,
       ),
     );
-    _localTripsCtrl.add(List.unmodifiable(_sessionTrips));
-
-    // Registrar el cargo en Billetera o Tarjeta guardada
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final payTitle = paymentCard == null
-        ? 'Estancia · ${hotel.name}'
-        : 'Pago ${paymentCard.brand} •••• ${paymentCard.last4} · ${hotel.name}';
-    final tx = WalletTransaction(
-      id: 'pay-${bookingRef.id}',
-      type: 'payment',
-      title: payTitle,
-      amount: -totalCost,
-      timestampMs: now,
-    );
-    await _saveWallet(
-      user.uid,
-      currentWallet.copyWith(
-        balance: paymentCard == null
-            ? currentWallet.balance - totalCost
-            : currentWallet.balance,
-        transactions: [tx, ...currentWallet.transactions],
-      ),
-    );
+    _localTripsCtrl.add(List.unmodifiable(sessionTrips));
 
     return bookingRef.id;
   }
@@ -961,10 +973,11 @@ class FirestoreHotelRepository implements HotelRepository {
       if (e.code != 'permission-denied') rethrow;
     }
 
-    for (var i = 0; i < _sessionTrips.length; i++) {
-      if (_sessionTrips[i].id == booking.id) {
-        final item = _sessionTrips[i];
-        _sessionTrips[i] = HotelBooking(
+    final sessionTrips = _sessionTrips[user.uid] ?? [];
+    for (var i = 0; i < sessionTrips.length; i++) {
+      if (sessionTrips[i].id == booking.id) {
+        final item = sessionTrips[i];
+        sessionTrips[i] = HotelBooking(
           id: item.id,
           hotelId: item.hotelId,
           hotelName: item.hotelName,
@@ -982,7 +995,7 @@ class FirestoreHotelRepository implements HotelRepository {
         );
       }
     }
-    _localTripsCtrl.add(List.unmodifiable(_sessionTrips));
+    _localTripsCtrl.add(List.unmodifiable(sessionTrips));
 
     // Reembolso automático del total a la Billetera del viajero
     final currentWallet = await _currentWalletFor(user.uid);

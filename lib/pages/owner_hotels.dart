@@ -164,7 +164,7 @@ class _OwnerHotelsState extends State<OwnerHotels> {
                                       style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
-                                        color: AppTheme.brandCoral,
+                                        color: AppTheme.brandWine,
                                       ),
                                     ),
                                     const SizedBox(height: 2),
@@ -269,7 +269,7 @@ class OwnerAllBookingsPage extends StatelessWidget {
                     child: ListTile(
                       leading: Icon(
                         hotel.propertyType.icon,
-                        color: AppTheme.brandCoral,
+                        color: AppTheme.brandWine,
                       ),
                       title: Text(
                         hotel.name,

@@ -1,17 +1,31 @@
 import 'package:flutter/material.dart';
 
 class AppTheme {
-  static const Color brandCoral = Color(0xFFFF385C);
-  static const Color brandDark = Color(0xFF222222);
-  static const Color neutralGray = Color(0xFF717171);
-  static const Color surfaceSoft = Color(0xFFF7F7F7);
-  static const Color borderLight = Color(0xFFDDDDDD);
+  static const Color brandWine = Color(0xFF501318);
+  static const Color brandBlue = Color(0xFFA6B8D0);
+  static const Color brandRose = Color(0xFFCF92A7);
+  static const Color brandDark = Color(0xFF252327);
+  static const Color charcoalSoft = Color(0xFF3C3840);
+  static const Color neutralGray = Color(0xFF615B63);
+  static const Color surfaceSoft = Color(0xFFFAF7F8);
+  static const Color inputSoft = Color(0xFFF0F3F7);
+  static const Color borderLight = Color(0xFFDAD3D8);
 
   static ThemeData light() {
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: brandCoral,
-      primary: brandCoral,
+      seedColor: brandWine,
+      primary: brandWine,
       onPrimary: Colors.white,
+      primaryContainer: brandRose,
+      onPrimaryContainer: brandWine,
+      secondary: brandRose,
+      onSecondary: brandDark,
+      secondaryContainer: brandRose,
+      onSecondaryContainer: brandDark,
+      tertiary: brandBlue,
+      onTertiary: brandDark,
+      tertiaryContainer: brandBlue,
+      onTertiaryContainer: brandDark,
       surface: Colors.white,
       onSurface: brandDark,
       brightness: Brightness.light,
@@ -20,7 +34,7 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: Colors.white,
+      scaffoldBackgroundColor: surfaceSoft,
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.white,
         foregroundColor: brandDark,
@@ -41,7 +55,7 @@ class AppTheme {
         surfaceTintColor: Colors.white,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: Color(0xFFEBEBEB)),
+          side: const BorderSide(color: borderLight),
         ),
         margin: EdgeInsets.zero,
       ),
@@ -62,12 +76,12 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: brandDark, width: 1.6),
+          borderSide: const BorderSide(color: brandWine, width: 1.6),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: brandCoral,
+          backgroundColor: brandWine,
           foregroundColor: Colors.white,
           minimumSize: const Size(0, 50),
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
@@ -82,10 +96,10 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: brandDark,
+          foregroundColor: brandWine,
           minimumSize: const Size(0, 48),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
-          side: const BorderSide(color: brandDark, width: 1.1),
+          side: const BorderSide(color: brandWine, width: 1.1),
           textStyle: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w600,
@@ -98,27 +112,27 @@ class AppTheme {
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.white,
-        indicatorColor: brandCoral.withValues(alpha: 0.12),
+        indicatorColor: brandBlue,
         height: 68,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
             fontSize: 12,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? brandCoral : neutralGray,
+            color: selected ? brandWine : neutralGray,
           );
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
-            color: selected ? brandCoral : neutralGray,
+            color: selected ? brandWine : neutralGray,
             size: 24,
           );
         }),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: Colors.white,
-        selectedColor: brandDark,
+        selectedColor: brandWine,
         checkmarkColor: Colors.white,
         labelStyle: WidgetStateTextStyle.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
@@ -137,13 +151,13 @@ class AppTheme {
         side: WidgetStateBorderSide.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return BorderSide(
-            color: selected ? brandDark : const Color(0xFFD0D5DD),
+            color: selected ? brandWine : borderLight,
             width: 1.2,
           );
         }),
       ),
       dividerTheme: const DividerThemeData(
-        color: Color(0xFFEBEBEB),
+        color: borderLight,
         thickness: 1,
         space: 32,
       ),

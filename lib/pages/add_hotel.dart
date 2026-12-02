@@ -238,10 +238,10 @@ class _AddHotelState extends State<AddHotel> {
                   vertical: 20,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFAFAFC),
+                  color: AppTheme.surfaceSoft,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: const Color(0xFFD0D5DD),
+                    color: AppTheme.borderLight,
                     width: 1.4,
                   ),
                 ),
@@ -258,7 +258,7 @@ class _AddHotelState extends State<AddHotel> {
                       const Icon(
                         Icons.add_photo_alternate_outlined,
                         size: 28,
-                        color: AppTheme.brandCoral,
+                        color: AppTheme.brandWine,
                       ),
                     const SizedBox(width: 12),
                     Text(
@@ -444,7 +444,7 @@ class _AddHotelState extends State<AddHotel> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFE5E7EB)),
+                border: Border.all(color: AppTheme.borderLight),
               ),
               child: Column(
                 children: [
@@ -546,7 +546,7 @@ class _SelectableOptionPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final bg = selected ? AppTheme.brandDark : Colors.white;
     final fg = selected ? Colors.white : AppTheme.brandDark;
-    final border = selected ? AppTheme.brandDark : const Color(0xFFD0D5DD);
+    final border = selected ? AppTheme.brandDark : AppTheme.borderLight;
 
     return Material(
       color: bg,

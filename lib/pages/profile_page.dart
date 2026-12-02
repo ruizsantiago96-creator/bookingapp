@@ -131,7 +131,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           child: Container(
                             padding: const EdgeInsets.all(6),
                             decoration: BoxDecoration(
-                              color: AppTheme.brandCoral,
+                              color: AppTheme.brandWine,
                               shape: BoxShape.circle,
                               border: Border.all(color: Colors.white, width: 2),
                             ),
@@ -174,7 +174,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           style: const TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
-                            color: AppTheme.brandCoral,
+                            color: AppTheme.brandWine,
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -203,7 +203,7 @@ class _ProfilePageState extends State<ProfilePage> {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: const Color(0xFFE5E5E5)),
+              border: Border.all(color: AppTheme.borderLight),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.05),
@@ -247,13 +247,13 @@ class _ProfilePageState extends State<ProfilePage> {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: AppTheme.brandCoral.withValues(alpha: 0.1),
+                        color: AppTheme.brandWine.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: const Icon(
                         Icons.real_estate_agent_outlined,
                         size: 30,
-                        color: AppTheme.brandCoral,
+                        color: AppTheme.brandWine,
                       ),
                     ),
                   ],
@@ -296,7 +296,7 @@ class _ProfilePageState extends State<ProfilePage> {
               contentPadding: EdgeInsets.zero,
               leading: const Icon(
                 Icons.favorite_border_rounded,
-                color: AppTheme.brandCoral,
+                color: AppTheme.brandWine,
               ),
               title: const Text(
                 'Mis favoritos guardados',

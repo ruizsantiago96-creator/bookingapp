@@ -4,10 +4,12 @@ import 'package:bookingapp/auth/auth_gate.dart';
 import 'package:bookingapp/auth/auth_service.dart';
 import 'package:bookingapp/hotels/hotel.dart';
 import 'package:bookingapp/hotels/hotel_repository.dart';
+import 'package:bookingapp/pages/book_stay.dart';
 import 'package:bookingapp/pages/home.dart';
 import 'package:bookingapp/pages/hotel_detail.dart';
 import 'package:bookingapp/pages/sign_in.dart';
 import 'package:bookingapp/pages/sign_up.dart';
+import 'package:bookingapp/pages/wallet_page.dart';
 import 'package:bookingapp/theme/app_theme.dart';
 import 'package:bookingapp/wallet/wallet_models.dart';
 import 'package:flutter/material.dart';
@@ -312,6 +314,83 @@ Widget _wrapApp(AuthService auth, FakeHotelRepository hotels) {
 }
 
 void main() {
+  testWidgets('Wallet quick top-ups show contrasting labels and apply credit', (
+    tester,
+  ) async {
+    final hotels = FakeHotelRepository();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: WalletPage(
+            repository: hotels,
+            walletStream: hotels.watchWallet(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final quickTopUp = find.widgetWithText(ActionChip, r'+$200');
+    final chip = tester.widget<ActionChip>(quickTopUp);
+    expect(chip.color?.resolve({}), AppTheme.brandBlue);
+    expect((chip.label as Text).style?.color, AppTheme.brandDark);
+    await tester.tap(quickTopUp);
+    await tester.pumpAndSettle();
+    expect(find.text(r'$5200 MXN'), findsOneWidget);
+  });
+
+  testWidgets('Guest home opens the travel assistant from the banner', (
+    tester,
+  ) async {
+    final auth = FakeAuthService(
+      initialUser: const AuthUser(email: 'guest@example.com'),
+    );
+    await tester.pumpWidget(_wrapApp(auth, FakeHotelRepository()));
+    await tester.pumpAndSettle();
+
+    final assistant = find.text('Asistente de viajes').hitTestable();
+    expect(assistant, findsOneWidget);
+    await tester.tap(assistant);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Asistente de viajes'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Billetera').hitTestable());
+    await tester.pumpAndSettle();
+    final quickAction = find.byTooltip('Abrir asistente de viajes');
+    expect(quickAction.hitTestable(), findsOneWidget);
+    await tester.tap(quickAction);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Asistente de viajes'), findsOneWidget);
+    await auth.dispose();
+  });
+
+  testWidgets('Prefilled stay dates require the guest to confirm', (tester) async {
+    final hotels = FakeHotelRepository();
+    final today = DateUtils.dateOnly(DateTime.now());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BookStay(
+          hotel: hotels.catalog.first,
+          repository: hotels,
+          initialRange: DateTimeRange(
+            start: today,
+            end: DateTime(today.year, today.month, today.day + 2),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('2 noches · 2400 MXN'), findsOneWidget);
+    expect(hotels.bookedDates, isNull);
+    final confirm = find.widgetWithText(FilledButton, 'Confirmar reserva');
+    await tester.scrollUntilVisible(confirm, 200);
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+    expect(hotels.bookedDates, isNull);
+  });
+
   testWidgets(
     'App opens on SignIn first, and logging in goes straight to catalog without role prompt',
     (tester) async {

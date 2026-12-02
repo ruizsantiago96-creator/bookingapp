@@ -41,6 +41,22 @@ Sign in as a **Propietario** to use **Agregar hotel** and **Ver reservas** from
 **Mis hoteles**. Existing accounts choose a role at their next sign-in, and
 previously published hotels stay linked to the account that created them.
 
+## Travel assistant
+
+Run `flutter run -d chrome`, sign in as a guest, and open **Asistente de viajes**
+from Home. The assistant searches the Firestore catalog by destination and
+nightly rate. A reservation proposal opens the existing confirmation and
+payment screen with the suggested dates.
+
+The project uses Firebase AI Logic with the Gemini Developer API and enforces
+Firebase App Check. For local web development, send the first chat message to
+generate a debug token in the Chrome console. Register it for the web app
+under **App Check → Apps → Manage debug tokens** in Firebase, then restart the
+app. Keep the token private. Production web builds use the registered reCAPTCHA
+Enterprise site key via `--dart-define=APP_CHECK_WEB_SITE_KEY=...`.
+
+See the [Firebase web debug provider guide](https://firebase.google.com/docs/app-check/web/debug-provider).
+
 ## Next implementation stage
 
 1. Add wallet, destination discovery, and search.

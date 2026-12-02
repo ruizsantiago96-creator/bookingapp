@@ -47,8 +47,8 @@ class PropertyPhoto extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              AppTheme.brandCoral.withValues(alpha: 0.22),
-              const Color(0xFFECECEC),
+              AppTheme.brandBlue.withValues(alpha: 0.55),
+              AppTheme.surfaceSoft,
             ],
           ),
         ),
@@ -213,7 +213,7 @@ class _ListingCardState extends State<ListingCard> {
                   icon: Icon(
                     widget.isFavorite ? Icons.favorite : Icons.favorite_border,
                     color: widget.isFavorite
-                        ? AppTheme.brandCoral
+                        ? AppTheme.brandRose
                         : Colors.white,
                     size: 22,
                   ),

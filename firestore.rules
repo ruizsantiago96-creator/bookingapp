@@ -2,12 +2,46 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /profiles/{userId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow create, update: if request.auth != null && request.auth.uid == userId
-        && (!('role' in request.resource.data) || request.resource.data.role in ['guest', 'owner']);
+      function isProfileOwner() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+
+      function validWalletProfile(data) {
+        return data.get('role', 'guest') in ['guest', 'owner']
+          && data.get('walletBalance', 0) is int && data.get('walletBalance', 0) >= 0
+          && data.get('walletWithdrawn', 0) is int && data.get('walletWithdrawn', 0) >= 0
+          && data.get('savedCards', []) is list
+          && data.get('redeemedCoupons', []) is list
+          && data.get('walletTransactions', []) is list
+          && data.get('walletTransactions', []).size() <= 30;
+      }
+
+      allow get: if isProfileOwner();
+      allow create: if isProfileOwner() && validWalletProfile(request.resource.data);
+      allow update: if isProfileOwner() && validWalletProfile(request.resource.data)
+        && request.resource.data.keys().hasAll(resource.data.keys());
+
+      match /travelChat/{turnId} {
+        allow read: if isProfileOwner();
+        allow create: if isProfileOwner()
+          && request.resource.data.keys().hasOnly(['question', 'answer', 'createdAt'])
+          && validText(request.resource.data.question, 1000)
+          && validText(request.resource.data.answer, 16000)
+          && request.resource.data.createdAt == request.time;
+      }
 
       match /trips/{bookingId} {
-        allow read, create, update, delete: if request.auth != null && request.auth.uid == userId;
+        function matchesBooking(trip) {
+          let hotelId = trip.hotelId;
+          let booking = getAfter(/databases/$(database)/documents/hotels/$(hotelId)/bookings/$(bookingId)).data;
+          return booking.guestId == userId && trip.guestId == userId
+            && trip.startDay == booking.startDay && trip.endDay == booking.endDay
+            && trip.nightlyRate == booking.nightlyRate;
+        }
+
+        allow read: if isProfileOwner();
+        allow create: if isProfileOwner() && matchesBooking(request.resource.data);
+        allow update, delete: if isProfileOwner();
       }
     }
 

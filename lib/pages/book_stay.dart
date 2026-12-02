@@ -7,10 +7,18 @@ import '../wallet/wallet_models.dart';
 import 'wallet_page.dart';
 
 class BookStay extends StatefulWidget {
-  const BookStay({super.key, required this.hotel, required this.repository});
+  const BookStay({
+    super.key,
+    required this.hotel,
+    required this.repository,
+    this.initialRange,
+    this.confirmationActionLabel = 'Ver en Mis Viajes',
+  });
 
   final Hotel hotel;
   final HotelRepository repository;
+  final DateTimeRange? initialRange;
+  final String confirmationActionLabel;
 
   @override
   State<BookStay> createState() => _BookStayState();
@@ -33,6 +41,12 @@ class _BookStayState extends State<BookStay> {
     super.initState();
     _unavailableStream = widget.repository.watchUnavailableDays(widget.hotel);
     _walletStream = widget.repository.watchWallet();
+    final initial = widget.initialRange;
+    if (initial != null &&
+        !initial.start.isBefore(DateUtils.dateOnly(DateTime.now()))) {
+      _dates = StayDates(initial.start, initial.end);
+      _range = initial;
+    }
   }
 
   bool _rangeHasSoldOutNight(StayDates dates, Set<int> soldOut) {
@@ -63,7 +77,13 @@ class _BookStayState extends State<BookStay> {
       context: context,
       firstDate: today,
       lastDate: DateTime(now.year, now.month, now.day + 365),
-      initialDateRange: _range?.start.isBefore(today) == true ? null : _range,
+      initialDateRange:
+          _range?.start.isBefore(today) == true ||
+              _unavailableDays.contains(
+                StayDates.calendarDay(_range?.start ?? today),
+              )
+          ? null
+          : _range,
       selectableDayPredicate: (day, selectedStart, selectedEnd) {
         final calendarDay = StayDates.calendarDay(day);
         if (selectedStart != null &&
@@ -85,8 +105,7 @@ class _BookStayState extends State<BookStay> {
         final parsed = StayDates(range.start, range.end);
         if (_rangeHasSoldOutNight(parsed, _unavailableDays)) {
           _dates = null;
-          _notice =
-              'Tu selección incluye noches sin disponibilidad. Elige otro rango.';
+          _notice = 'Tu selección incluye noches sin disponibilidad. Elige otro rango.';
         } else {
           _dates = parsed;
           _notice = null;
@@ -101,6 +120,10 @@ class _BookStayState extends State<BookStay> {
   Future<void> _book(WalletState wallet) async {
     final dates = _dates;
     if (dates == null || _saving || _confirmation != null) return;
+    if (_rangeHasSoldOutNight(dates, _unavailableDays)) {
+      setState(() => _notice = 'Hay noches ocupadas. Elige otras fechas.');
+      return;
+    }
     if (_range!.start.isBefore(DateUtils.dateOnly(DateTime.now()))) {
       setState(() {
         _dates = null;
@@ -131,7 +154,7 @@ class _BookStayState extends State<BookStay> {
         paymentCard: chosenCard,
       );
       if (mounted) setState(() => _confirmation = reference);
-    } on InsufficientFundsException catch (e) {
+    } on WalletException catch (e) {
       if (mounted) {
         setState(() => _notice = e.message);
       }
@@ -255,7 +278,7 @@ class _BookStayState extends State<BookStay> {
                             FilledButton.icon(
                               onPressed: () => Navigator.of(context).pop(true),
                               icon: const Icon(Icons.luggage_outlined),
-                              label: const Text('Ver en Mis Viajes'),
+                              label: Text(widget.confirmationActionLabel),
                             ),
                           ],
                         ),
@@ -442,8 +465,7 @@ class _BookStayState extends State<BookStay> {
                         _PaymentOptionTile(
                           icon: Icons.credit_card_rounded,
                           title: '${card.brand} •••• ${card.last4}',
-                          subtitle:
-                              '${card.holderName} · Vence ${card.expiry}',
+                          subtitle: '${card.holderName} · Vence ${card.expiry}',
                           selected: _selectedCardId == card.id,
                           onTap: _saving
                               ? null
@@ -456,9 +478,7 @@ class _BookStayState extends State<BookStay> {
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .errorContainer
+                            color: Theme.of(context).colorScheme.errorContainer
                                 .withValues(alpha: 0.5),
                             borderRadius: BorderRadius.circular(12),
                           ),
@@ -518,7 +538,7 @@ class _PaymentOptionTile extends StatelessWidget {
           color: Colors.white,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: selected ? AppTheme.brandDark : const Color(0xFFD0D5DD),
+            color: selected ? AppTheme.brandDark : AppTheme.borderLight,
             width: selected ? 1.8 : 1.1,
           ),
         ),
