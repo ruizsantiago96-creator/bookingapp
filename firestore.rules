@@ -1,9 +1,17 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /profiles/{userId} {
+      allow get: if request.auth != null && request.auth.uid == userId;
+      allow create, update: if request.auth != null && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['role'])
+        && request.resource.data.role in ['guest', 'owner'];
+    }
+
     match /hotels/{hotelId} {
       allow read: if request.auth != null;
       allow create: if request.auth != null
+        && get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role == 'owner'
         && request.resource.data.keys().hasOnly([
           'ownerId', 'name', 'location', 'description', 'nightlyRate'
         ])
@@ -16,7 +24,10 @@ service cloud.firestore {
         && request.resource.data.nightlyRate <= 1000000;
 
       match /bookings/{bookingId} {
-        allow read: if request.auth != null && resource.data.guestId == request.auth.uid;
+        allow read: if request.auth != null && (
+          resource.data.guestId == request.auth.uid ||
+          get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerId == request.auth.uid
+        );
         allow create: if request.auth != null && validBooking(hotelId, bookingId);
       }
 

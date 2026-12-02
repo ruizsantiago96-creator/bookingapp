@@ -60,9 +60,38 @@ class FakeAuthService implements AuthService {
 }
 
 class FakeHotelRepository implements HotelRepository {
+  FakeHotelRepository({this.role = AccountRole.guest});
+
+  AccountRole? role;
+  final _roleChanges = StreamController<AccountRole?>.broadcast();
   Hotel? savedHotel;
   StayDates? bookedDates;
   bool stayUnavailable = false;
+
+  @override
+  Stream<AccountRole?> watchRole() async* {
+    yield role;
+    yield* _roleChanges.stream;
+  }
+
+  @override
+  Future<void> setRole(AccountRole role) async {
+    this.role = role;
+    _roleChanges.add(role);
+  }
+
+  @override
+  Stream<List<Hotel>> watchOwnedHotels() => watchHotels();
+
+  @override
+  Stream<List<HotelBooking>> watchHotelBookings(Hotel hotel) => Stream.value([
+    HotelBooking(
+      id: 'booking-1',
+      startDay: 21000,
+      endDay: 21002,
+      nightlyRate: hotel.nightlyRate,
+    ),
+  ]);
 
   @override
   Stream<List<Hotel>> watchHotels() => Stream.value(const [
@@ -89,6 +118,41 @@ class FakeHotelRepository implements HotelRepository {
 }
 
 void main() {
+  testWidgets('A signed-in user can choose owner mode and see hotel bookings', (
+    tester,
+  ) async {
+    final auth = FakeAuthService(
+      initialUser: const AuthUser(email: 'owner@example.com'),
+    );
+    final hotels = FakeHotelRepository(role: null);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(authService: auth, hotelRepository: hotels),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Agregar hotel'), findsNothing);
+    await tester.tap(find.text('Continuar como propietario'));
+    await tester.pumpAndSettle();
+    expect(hotels.role, AccountRole.owner);
+    expect(find.text('Mis hoteles'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Ver reservas'), 200);
+    await tester.tap(find.text('Ver reservas'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reservas de Hotel Centro'), findsOneWidget);
+    expect(find.text('Folio: booking-1'), findsOneWidget);
+    expect(find.textContaining('2400 MXN'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Cambiar a huésped'));
+    await tester.tap(find.text('Cambiar a huésped'));
+    await tester.pumpAndSettle();
+    expect(hotels.role, AccountRole.guest);
+    expect(find.text('Agregar hotel'), findsNothing);
+    expect(find.text('Encuentra tu estancia'), findsOneWidget);
+    await auth.dispose();
+  });
+
   testWidgets('Guests can confirm an available stay from the hotel detail', (
     tester,
   ) async {
@@ -155,7 +219,7 @@ void main() {
     final auth = FakeAuthService(
       initialUser: const AuthUser(email: 'owner@example.com'),
     );
-    final hotels = FakeHotelRepository();
+    final hotels = FakeHotelRepository(role: AccountRole.owner);
     await tester.pumpWidget(
       MaterialApp(
         home: AuthGate(authService: auth, hotelRepository: hotels),

@@ -7,6 +7,30 @@ abstract class HotelRepository {
   Future<void> addHotel(Hotel hotel);
   Stream<List<Hotel>> watchHotels();
   Future<String> bookStay(Hotel hotel, StayDates dates);
+  Stream<AccountRole?> watchRole();
+  Future<void> setRole(AccountRole role);
+  Stream<List<Hotel>> watchOwnedHotels();
+  Stream<List<HotelBooking>> watchHotelBookings(Hotel hotel);
+}
+
+enum AccountRole { guest, owner }
+
+class HotelBooking {
+  const HotelBooking({
+    required this.id,
+    required this.startDay,
+    required this.endDay,
+    required this.nightlyRate,
+  });
+
+  final String id;
+  final int startDay;
+  final int endDay;
+  final int nightlyRate;
+
+  DateTime get checkIn => DateTime.utc(1970, 1, 1 + startDay);
+  DateTime get checkOut => DateTime.utc(1970, 1, 1 + endDay);
+  int get total => (endDay - startDay) * nightlyRate;
 }
 
 class StayDates {
@@ -37,32 +61,75 @@ class FirestoreHotelRepository implements HotelRepository {
   CollectionReference<Map<String, dynamic>> get _hotels =>
       FirebaseFirestore.instance.collection('hotels');
 
+  String get _userId {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw StateError('No active session');
+    return user.uid;
+  }
+
+  DocumentReference<Map<String, dynamic>> get _profile =>
+      FirebaseFirestore.instance.collection('profiles').doc(_userId);
+
   @override
-  Stream<List<Hotel>> watchHotels() {
+  Stream<AccountRole?> watchRole() => _profile.snapshots().map(
+    (snapshot) => switch (snapshot.data()?['role']) {
+      'guest' => AccountRole.guest,
+      'owner' => AccountRole.owner,
+      _ => null,
+    },
+  );
+
+  @override
+  Future<void> setRole(AccountRole role) => _profile.set({'role': role.name});
+
+  @override
+  Stream<List<Hotel>> watchHotels() => _watchHotels(_hotels.orderBy('name'));
+
+  @override
+  Stream<List<Hotel>> watchOwnedHotels() =>
+      _watchHotels(_hotels.where('ownerId', isEqualTo: _userId));
+
+  Stream<List<Hotel>> _watchHotels(Query<Map<String, dynamic>> query) =>
+      query.snapshots().map(
+        (snapshot) => snapshot.docs.map((document) {
+          final data = document.data();
+          return Hotel(
+            id: document.id,
+            name: data['name'] as String,
+            location: data['location'] as String,
+            description: data['description'] as String,
+            nightlyRate: data['nightlyRate'] as int,
+          );
+        }).toList(),
+      );
+
+  @override
+  Stream<List<HotelBooking>> watchHotelBookings(Hotel hotel) {
+    final hotelId = hotel.id;
+    if (hotelId == null) throw ArgumentError('Expected a saved hotel');
+
     return _hotels
-        .orderBy('name')
+        .doc(hotelId)
+        .collection('bookings')
+        .orderBy('startDay')
         .snapshots()
         .map(
-          (snapshot) => snapshot.docs.map((document) {
-            final data = document.data();
-            return Hotel(
-              id: document.id,
-              name: data['name'] as String,
-              location: data['location'] as String,
-              description: data['description'] as String,
-              nightlyRate: data['nightlyRate'] as int,
-            );
-          }).toList(),
+          (snapshot) => [
+            for (final document in snapshot.docs)
+              HotelBooking(
+                id: document.id,
+                startDay: document.data()['startDay'] as int,
+                endDay: document.data()['endDay'] as int,
+                nightlyRate: document.data()['nightlyRate'] as int,
+              ),
+          ],
         );
   }
 
   @override
   Future<void> addHotel(Hotel hotel) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) throw StateError('No active session');
-
     await _hotels.add({
-      'ownerId': user.uid,
+      'ownerId': _userId,
       'name': hotel.name,
       'location': hotel.location,
       'description': hotel.description,

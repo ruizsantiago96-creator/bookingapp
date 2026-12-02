@@ -12,6 +12,8 @@ A Flutter hotel booking app built as a learning project. It follows the early UI
 - A valid Firebase session unlocks Home and hotel details; sign-out returns to sign-in.
 - Home responds to the current user and offers sign-out.
 - Guests can reserve a stay of one to seven nights and receive a confirmation reference.
+- Users choose guest or owner mode on first sign-in and can switch from Home.
+- Owners can publish hotels and view reservations for hotels they own.
 - Each listing has one bookable unit per night. Firestore saves the reservation
   and its nightly availability records together to prevent overlapping stays.
 
@@ -35,12 +37,13 @@ In the [Firebase console](https://console.firebase.google.com/project/bookingapp
 To enable hotel publishing, create the default Cloud Firestore database in the
 same Firebase project in production mode, then deploy the checked-in rules with
 `firebase deploy --only firestore:rules --project bookingapp-ff02b`.
-Sign in and use **Agregar hotel** from Home. A signed-in user can publish a
-hotel under their own account.
+Sign in as a **Propietario** to use **Agregar hotel** and **Ver reservas** from
+**Mis hoteles**. Existing accounts choose a role at their next sign-in, and
+previously published hotels stay linked to the account that created them.
 
 ## Next implementation stage
 
-1. Add the hotel owner reservations view.
+1. Add wallet, destination discovery, and search.
 2. Add email verification and any additional sign-in providers you need.
 3. Run `flutterfire configure` again when adding iOS, macOS, or another Firebase service.
 
