@@ -4,7 +4,11 @@ import '../auth/auth_service.dart';
 import '../auth/form_validators.dart';
 
 class SignIn extends StatefulWidget {
-  const SignIn({super.key, this.authService, required this.onShowSignUp});
+  const SignIn({
+    super.key,
+    this.authService,
+    required this.onShowSignUp,
+  });
 
   final AuthService? authService;
   final VoidCallback onShowSignUp;
@@ -19,7 +23,11 @@ class _SignInState extends State<SignIn> {
   final _password = TextEditingController();
   late final AuthService _auth;
   bool _busy = false;
+  bool _obscure = true;
   String? _error;
+
+  static const Color _inputFill = Color(0xFFECEFF8);
+  static const Color _primaryBlue = Color(0xFF0D6EFD);
 
   @override
   void initState() {
@@ -83,91 +91,241 @@ class _SignInState extends State<SignIn> {
     }
   }
 
+  InputDecoration _softDecoration({
+    required String hint,
+    required IconData icon,
+    Widget? suffix,
+  }) {
+    return InputDecoration(
+      hintText: hint,
+      filled: true,
+      fillColor: _inputFill,
+      prefixIcon: Icon(icon, color: _primaryBlue),
+      suffixIcon: suffix,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: _primaryBlue, width: 1.5),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Iniciar sesión')),
+      backgroundColor: Colors.white,
       body: SafeArea(
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              const SizedBox(height: 24),
-              Icon(
-                Icons.hotel_outlined,
-                size: 56,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Qué gusto verte de nuevo',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Inicia sesión para seguir explorando estancias.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 32),
-              TextFormField(
-                controller: _email,
-                enabled: !_busy,
-                autofillHints: const [AutofillHints.email],
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'Correo electrónico',
-                  border: OutlineInputBorder(),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Form(
+              key: _formKey,
+              child: ListView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 28,
+                  vertical: 24,
                 ),
-                validator: validateEmail,
+                children: [
+                  const SizedBox(height: 12),
+                  // Cabecera ilustrada redonda
+                  Center(
+                    child: Container(
+                      width: 138,
+                      height: 138,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _inputFill,
+                        boxShadow: [
+                          BoxShadow(
+                            color: _primaryBlue.withValues(alpha: 0.08),
+                            blurRadius: 24,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Icon(
+                            Icons.travel_explore_rounded,
+                            size: 68,
+                            color: _primaryBlue.withValues(alpha: 0.9),
+                          ),
+                          Positioned(
+                            right: 22,
+                            bottom: 24,
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: const BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.hotel_rounded,
+                                size: 20,
+                                color: Color(0xFFFF385C),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  const Text(
+                    'Iniciar sesión',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF1A1A1A),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Ingresa tus datos para continuar.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 14.5, color: Color(0xFF6E6E77)),
+                  ),
+                  const SizedBox(height: 28),
+                  const Text(
+                    'Correo electrónico',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _email,
+                    enabled: !_busy,
+                    autofillHints: const [AutofillHints.email],
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.next,
+                    decoration: _softDecoration(
+                      hint: 'Escribe tu correo',
+                      icon: Icons.email_rounded,
+                    ),
+                    validator: validateEmail,
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Contraseña',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _password,
+                    enabled: !_busy,
+                    autofillHints: const [AutofillHints.password],
+                    obscureText: _obscure,
+                    textInputAction: TextInputAction.done,
+                    decoration: _softDecoration(
+                      hint: 'Escribe tu contraseña',
+                      icon: Icons.password_rounded,
+                      suffix: IconButton(
+                        onPressed: () => setState(() => _obscure = !_obscure),
+                        icon: Icon(
+                          _obscure
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          color: const Color(0xFF6E6E77),
+                        ),
+                      ),
+                    ),
+                    validator: validatePassword,
+                    onFieldSubmitted: (_) => _submit(),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _busy ? null : _resetPassword,
+                      child: const Text(
+                        '¿Olvidaste tu contraseña?',
+                        style: TextStyle(
+                          color: Color(0xFF2B2B2B),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        _error!,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.red.shade700,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  Center(
+                    child: SizedBox(
+                      width: 220,
+                      height: 50,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _primaryBlue,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: _busy ? null : _submit,
+                        child: _busy
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                'Iniciar sesión',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text(
+                        '¿No tienes una cuenta? ',
+                        style: TextStyle(color: Color(0xFF555555)),
+                      ),
+                      GestureDetector(
+                        onTap: _busy ? null : widget.onShowSignUp,
+                        child: const Text(
+                          'Regístrate',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF1A1A1A),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _password,
-                enabled: !_busy,
-                autofillHints: const [AutofillHints.password],
-                obscureText: true,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  labelText: 'Contraseña',
-                  border: OutlineInputBorder(),
-                ),
-                validator: validatePassword,
-                onFieldSubmitted: (_) => _submit(),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: _busy ? null : _resetPassword,
-                  child: const Text('¿Olvidaste tu contraseña?'),
-                ),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: _busy ? null : _submit,
-                child: _busy
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Iniciar sesión'),
-              ),
-              const SizedBox(height: 12),
-              TextButton(
-                onPressed: _busy ? null : widget.onShowSignUp,
-                child: const Text('¿No tienes cuenta? Regístrate'),
-              ),
-            ],
+            ),
           ),
         ),
       ),

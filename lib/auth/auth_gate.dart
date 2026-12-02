@@ -18,6 +18,7 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> {
   late final AuthService _auth;
+  late final HotelRepository _hotels;
   late final Stream<AuthUser?> _userChanges;
   bool _showSignUp = false;
 
@@ -25,6 +26,7 @@ class _AuthGateState extends State<AuthGate> {
   void initState() {
     super.initState();
     _auth = widget.authService ?? FirebaseAuthService();
+    _hotels = widget.hotelRepository ?? FirestoreHotelRepository();
     _userChanges = _auth.userChanges;
   }
 
@@ -50,7 +52,7 @@ class _AuthGateState extends State<AuthGate> {
             onGenerateRoute: (_) => MaterialPageRoute<void>(
               builder: (_) => Home(
                 authService: _auth,
-                hotelRepository: widget.hotelRepository,
+                hotelRepository: _hotels,
               ),
             ),
           );
@@ -58,6 +60,7 @@ class _AuthGateState extends State<AuthGate> {
         return _showSignUp
             ? SignUp(
                 authService: _auth,
+                hotelRepository: _hotels,
                 onShowSignIn: () => setState(() => _showSignUp = false),
               )
             : SignIn(

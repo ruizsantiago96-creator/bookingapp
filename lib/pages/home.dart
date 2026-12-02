@@ -3,9 +3,16 @@ import 'package:flutter/material.dart';
 import '../auth/auth_service.dart';
 import '../hotels/hotel.dart';
 import '../hotels/hotel_repository.dart';
+import '../theme/app_theme.dart';
+import '../widgets/listing_card.dart';
 import 'add_hotel.dart';
+import 'favorites_page.dart';
 import 'hotel_detail.dart';
 import 'owner_hotels.dart';
+import 'profile_page.dart';
+import 'trips_page.dart';
+import 'wallet_page.dart';
+import '../wallet/wallet_models.dart';
 
 class Home extends StatefulWidget {
   const Home({super.key, this.authService, this.hotelRepository});
@@ -19,38 +26,83 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> {
   late final AuthService _auth;
-  late final Stream<AuthUser?> _userChanges;
   late final HotelRepository _hotels;
-  Stream<List<Hotel>>? _hotelChanges;
-  late final Stream<AccountRole?> _roleChanges;
+  late final Stream<AuthUser?> _userChanges;
+  late final Stream<AccountRole> _roleChanges;
+  late final Stream<List<Hotel>> _exploreHotels;
+  late final Stream<Set<String>> _exploreFavorites;
+  late final Stream<String?> _ownerProfilePhoto;
+  late final Stream<String?> _guestProfilePhoto;
+  late final Stream<WalletState> _guestWallet;
+  late final Stream<WalletState> _ownerWallet;
+  final TextEditingController _searchController = TextEditingController();
+
+  int _guestTab = 0;
+  int _ownerTab = 0;
   bool _signingOut = false;
   bool _savingRole = false;
+
+  String _searchQuery = '';
+  PropertyType? _selectedCategory;
+  int _minGuests = 1;
+  int? _maxPrice;
+
+  static const List<(String city, String subtitle, IconData icon, Color tint)>
+  _featuredPlaces = [
+    ('Cancún', 'Playas y resorts', Icons.beach_access_rounded, Color(0xFF0096C7)),
+    ('Valle de Bravo', 'Cabañas y bosque', Icons.cabin_rounded, Color(0xFF2D6A4F)),
+    ('Oaxaca', 'Hoteles boutique', Icons.villa_rounded, Color(0xFFD97706)),
+    ('Puebla', 'Centro histórico', Icons.account_balance_rounded, Color(0xFF7C3AED)),
+    ('CDMX', 'Depas y suites', Icons.location_city_rounded, Color(0xFFE11D48)),
+  ];
 
   @override
   void initState() {
     super.initState();
     _auth = widget.authService ?? FirebaseAuthService();
-    _userChanges = _auth.userChanges;
     _hotels = widget.hotelRepository ?? FirestoreHotelRepository();
-    _roleChanges = _hotels.watchRole().distinct().map((role) {
-      _hotelChanges = role == AccountRole.guest ? _hotels.watchHotels() : null;
-      return role;
-    });
+    _userChanges = _auth.userChanges;
+    _roleChanges = _hotels.watchRole().distinct();
+    _exploreHotels = _hotels.watchHotels();
+    _exploreFavorites = _hotels.watchFavoriteIds();
+    _ownerProfilePhoto = _hotels.watchProfilePhoto();
+    _guestProfilePhoto = _hotels.watchProfilePhoto();
+    _guestWallet = _hotels.watchWallet();
+    _ownerWallet = _hotels.watchWallet();
   }
 
-  Future<void> _setRole(AccountRole role) async {
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _switchRole(AccountRole targetRole) async {
     setState(() => _savingRole = true);
     try {
-      await _hotels.setRole(role);
+      await _hotels.setRole(targetRole);
+      if (mounted) {
+        setState(() {
+          _guestTab = 0;
+          _ownerTab = 0;
+        });
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No se pudo guardar el rol.')),
+          const SnackBar(content: Text('No se pudo cambiar de modo.')),
         );
       }
     } finally {
       if (mounted) setState(() => _savingRole = false);
     }
+  }
+
+  Future<void> _publishFromProfile() async {
+    await _hotels.setRole(AccountRole.owner);
+    if (!mounted) return;
+    setState(() => _ownerTab = 0);
+    await _addHotel();
   }
 
   Future<void> _signOut() async {
@@ -59,8 +111,9 @@ class _HomeState extends State<Home> {
       await _auth.signOut();
     } on AuthFailure catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
       }
     } catch (_) {
       if (mounted) {
@@ -75,183 +128,1059 @@ class _HomeState extends State<Home> {
     }
   }
 
-  void _openHotelDetail(Hotel hotel) {
+  Future<void> _toggleFavorite(Hotel hotel) async {
+    final id = hotel.id;
+    if (id == null) return;
+    try {
+      await _hotels.toggleFavorite(id);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo actualizar favoritos.')),
+        );
+      }
+    }
+  }
+
+  void _openFavoritesScreen() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => HotelDetail(hotel: hotel, repository: _hotels),
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Mis favoritos')),
+          body: FavoritesPage(
+            hotelsStream: _hotels.watchHotels(),
+            favoritesStream: _hotels.watchFavoriteIds(),
+            onOpenHotel: _openHotelDetail,
+            onToggleFavorite: _toggleFavorite,
+          ),
+        ),
       ),
     );
   }
 
-  Future<void> _addHotel() async {
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => AddHotel(repository: _hotels)),
+  Future<void> _openHotelDetail(Hotel hotel) async {
+    final goToTrips = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => HotelDetail(hotel: hotel, repository: _hotels),
+      ),
     );
-    if (!mounted || saved != true) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Hotel guardado.')));
+    if (goToTrips == true && mounted) {
+      setState(() => _guestTab = 1);
+    }
   }
 
-  Widget _accountCard(BuildContext context) {
-    return StreamBuilder<AuthUser?>(
-      key: const ValueKey('account-card'),
-      stream: _userChanges,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Card(
-            child: Padding(
-              padding: EdgeInsets.all(20),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          );
-        }
-        if (snapshot.hasError) {
-          return const Card(
-            child: Padding(
-              padding: EdgeInsets.all(20),
-              child: Text('No se pudo cargar tu cuenta.'),
-            ),
-          );
-        }
+  Future<void> _addHotel() async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(builder: (_) => AddHotel(repository: _hotels)),
+    );
+    if (!mounted || saved != true) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Alojamiento publicado.')));
+  }
 
-        final user = snapshot.data;
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Te damos la bienvenida, ${user?.displayName?.isNotEmpty == true ? user!.displayName : user?.email ?? 'viajero'}',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                const Text('Has iniciado sesión en Booking App.'),
-                const SizedBox(height: 12),
-                OutlinedButton(
-                  onPressed: _signingOut ? null : _signOut,
-                  child: Text(
-                    _signingOut ? 'Cerrando sesión...' : 'Cerrar sesión',
+  Future<void> _openFilterSheet() async {
+    var guests = _minGuests;
+    var maxPrice = _maxPrice;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 22,
+                right: 22,
+                top: 20,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Filtros de estancia',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Huéspedes',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            'Capacidad mínima requerida',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppTheme.neutralGray,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          IconButton.outlined(
+                            onPressed: guests > 1
+                                ? () => setModalState(() => guests--)
+                                : null,
+                            icon: const Icon(Icons.remove, size: 18),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            child: Text(
+                              '$guests',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          IconButton.outlined(
+                            onPressed: guests < 16
+                                ? () => setModalState(() => guests++)
+                                : null,
+                            icon: const Icon(Icons.add, size: 18),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    maxPrice == null
+                        ? 'Precio máximo por noche: Sin límite'
+                        : 'Precio máximo: $maxPrice MXN / noche',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Slider(
+                    value: (maxPrice ?? 10000).clamp(500, 10000).toDouble(),
+                    min: 500,
+                    max: 10000,
+                    divisions: 19,
+                    onChanged: (val) => setModalState(
+                      () => maxPrice = val >= 10000 ? null : val.round(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      TextButton(
+                        onPressed: () {
+                          setState(() {
+                            _searchController.clear();
+                            _searchQuery = '';
+                            _minGuests = 1;
+                            _maxPrice = null;
+                            _selectedCategory = null;
+                          });
+                          Navigator.of(ctx).pop();
+                        },
+                        child: const Text('Limpiar todo'),
+                      ),
+                      const Spacer(),
+                      FilledButton(
+                        onPressed: () {
+                          setState(() {
+                            _minGuests = guests;
+                            _maxPrice = maxPrice;
+                          });
+                          Navigator.of(ctx).pop();
+                        },
+                        child: const Text('Aplicar'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  List<Hotel> _applyFilters(List<Hotel> all) {
+    final q = _searchQuery.toLowerCase();
+    return [
+      for (final h in all)
+        if ((_selectedCategory == null ||
+                h.propertyType == _selectedCategory) &&
+            h.maxGuests >= _minGuests &&
+            (_maxPrice == null || h.nightlyRate <= _maxPrice!) &&
+            (q.isEmpty ||
+                h.name.toLowerCase().contains(q) ||
+                h.location.toLowerCase().contains(q) ||
+                h.description.toLowerCase().contains(q)))
+          h,
+    ];
+  }
+
+  Widget _buildExploreTab(AuthUser? user) {
+    final rawName = user?.displayName?.trim().isNotEmpty == true
+        ? user!.displayName!.trim().split(' ').first
+        : (user?.email?.split('@').first ?? 'Viajero');
+    final hasFilters =
+        _searchQuery.isNotEmpty ||
+        _selectedCategory != null ||
+        _minGuests > 1 ||
+        _maxPrice != null;
+
+    return StreamBuilder<Set<String>>(
+      stream: _exploreFavorites,
+      builder: (context, favSnap) {
+        final favIds = favSnap.data ?? const <String>{};
+        return StreamBuilder<List<Hotel>>(
+          stream: _exploreHotels,
+          builder: (context, snapshot) {
+            final allHotels = snapshot.data;
+            final filtered = allHotels == null
+                ? const <Hotel>[]
+                : _applyFilters(allHotels);
+
+            return CustomScrollView(
+              slivers: [
+                // HERO BANNER estilo referencia ("Hey, Name! Tell us where you want to go")
+                SliverToBoxAdapter(
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.only(
+                      bottomLeft: Radius.circular(30),
+                      bottomRight: Radius.circular(30),
+                    ),
+                    child: SizedBox(
+                      height: 270,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Image.asset(
+                            'images/home.jpg',
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              color: const Color(0xFF1E293B),
+                            ),
+                          ),
+                          Container(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.black.withValues(alpha: 0.48),
+                                  Colors.black.withValues(alpha: 0.68),
+                                ],
+                              ),
+                            ),
+                          ),
+                          SafeArea(
+                            bottom: false,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                22,
+                                14,
+                                22,
+                                22,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.location_on,
+                                        color: Colors.white,
+                                        size: 20,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Expanded(
+                                        child: Text(
+                                          _searchQuery.isEmpty
+                                              ? 'México · Hoteles y Casas'
+                                              : _searchQuery,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Mis favoritos',
+                                        onPressed: _openFavoritesScreen,
+                                        style: IconButton.styleFrom(
+                                          backgroundColor: Colors.white
+                                              .withValues(alpha: 0.22),
+                                        ),
+                                        icon: Badge(
+                                          isLabelVisible: favIds.isNotEmpty,
+                                          label: Text('${favIds.length}'),
+                                          child: const Icon(
+                                            Icons.favorite_rounded,
+                                            color: Colors.white,
+                                            size: 20,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    '¡Hola, $rawName! Dinos a dónde quieres ir',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w800,
+                                      height: 1.2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  // Barra buscadora translúcida sobre la foto
+                                  Container(
+                                    height: 50,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.24,
+                                      ),
+                                      borderRadius: BorderRadius.circular(28),
+                                      border: Border.all(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.35,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.search_rounded,
+                                          color: Colors.white,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: TextField(
+                                            controller: _searchController,
+                                            onChanged: (v) => setState(
+                                              () => _searchQuery = v.trim(),
+                                            ),
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                            cursorColor: Colors.white,
+                                            decoration: const InputDecoration(
+                                              hintText: 'Buscar destinos, casas o hoteles...',
+                                              hintStyle: TextStyle(
+                                                color: Colors.white70,
+                                              ),
+                                              filled: false,
+                                              isDense: true,
+                                              contentPadding: EdgeInsets.zero,
+                                              border: InputBorder.none,
+                                              enabledBorder: InputBorder.none,
+                                              focusedBorder: InputBorder.none,
+                                            ),
+                                          ),
+                                        ),
+                                        if (_searchQuery.isNotEmpty)
+                                          IconButton(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            onPressed: () => setState(() {
+                                              _searchController.clear();
+                                              _searchQuery = '';
+                                            }),
+                                            icon: const Icon(
+                                              Icons.clear,
+                                              color: Colors.white,
+                                              size: 18,
+                                            ),
+                                          ),
+                                        IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          tooltip: 'Filtros',
+                                          onPressed: _openFilterSheet,
+                                          icon: const Icon(
+                                            Icons.tune_rounded,
+                                            color: Colors.white,
+                                            size: 20,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
+
+                // Categorías híbridas: Todos, Casas, Depas, Cabañas, Playa, Hoteles, Boutique
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: 62,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      children: [
+                        _CategoryChipPill(
+                          label: 'Todos',
+                          icon: Icons.explore_outlined,
+                          selected: _selectedCategory == null,
+                          onTap: () => setState(() => _selectedCategory = null),
+                        ),
+                        for (final type in PropertyType.values)
+                          _CategoryChipPill(
+                            label: type.shortLabel,
+                            icon: type.icon,
+                            selected: _selectedCategory == type,
+                            onTap: () => setState(
+                              () => _selectedCategory =
+                                  _selectedCategory == type ? null : type,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                if (snapshot.hasError)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      child: Text('No se pudo cargar el catálogo.'),
+                    ),
+                  )
+                else if (allHotels == null)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (filtered.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Column(
+                        children: [
+                          const Icon(
+                            Icons.hotel_class_outlined,
+                            size: 46,
+                            color: AppTheme.neutralGray,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            allHotels.isEmpty
+                                ? 'Aún no hay hoteles ni casas publicados.'
+                                : 'No encontramos alojamientos con esa búsqueda.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (hasFilters) ...[
+                            const SizedBox(height: 14),
+                            OutlinedButton(
+                              onPressed: () => setState(() {
+                                _searchController.clear();
+                                _searchQuery = '';
+                                _selectedCategory = null;
+                                _minGuests = 1;
+                                _maxPrice = null;
+                              }),
+                              child: const Text('Ver todos'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  )
+                else ...[
+                  // SECCIÓN 1: "Los más relevantes" (Carrusel horizontal de tarjetas grandes como la captura)
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(20, 16, 20, 12),
+                      child: Text(
+                        'Los más relevantes',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF1A1A1A),
+                        ),
+                      ),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: 308,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 18),
+                        itemBuilder: (context, index) {
+                          final hotel = filtered[index];
+                          final isFav =
+                              hotel.id != null && favIds.contains(hotel.id);
+                          return _FeaturedHorizontalCard(
+                            hotel: hotel,
+                            isFavorite: isFav,
+                            onTap: () => _openHotelDetail(hotel),
+                            onToggleFavorite: () => _toggleFavorite(hotel),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+
+                  // SECCIÓN 2: "Descubre nuevos destinos"
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(20, 26, 20, 12),
+                      child: Text(
+                        'Descubre nuevos destinos',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF1A1A1A),
+                        ),
+                      ),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: 136,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        itemCount: _featuredPlaces.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 14),
+                        itemBuilder: (context, i) {
+                          final place = _featuredPlaces[i];
+                          return InkWell(
+                            onTap: () => setState(() {
+                              _searchController.text = place.$1;
+                              _searchQuery = place.$1;
+                            }),
+                            borderRadius: BorderRadius.circular(20),
+                            child: Container(
+                              width: 155,
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(20),
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                                    place.$4.withValues(alpha: 0.88),
+                                    place.$4.withValues(alpha: 0.62),
+                                  ],
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: place.$4.withValues(alpha: 0.24),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 5),
+                                  ),
+                                ],
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.22,
+                                      ),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      place.$3,
+                                      color: Colors.white,
+                                      size: 20,
+                                    ),
+                                  ),
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        place.$1,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                      Text(
+                                        place.$2,
+                                        style: const TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+
+                  // SECCIÓN 3: Catálogo completo estilo Airbnb para seguir bajando
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(20, 26, 20, 12),
+                      child: Text(
+                        'Explora casas y hoteles',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF1A1A1A),
+                        ),
+                      ),
+                    ),
+                  ),
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+                    sliver: SliverList.separated(
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 24),
+                      itemBuilder: (context, index) {
+                        final hotel = filtered[index];
+                        final isFav =
+                            hotel.id != null && favIds.contains(hotel.id);
+                        return ListingCard(
+                          hotel: hotel,
+                          isFavorite: isFav,
+                          onTap: () => _openHotelDetail(hotel),
+                          onToggleFavorite: () => _toggleFavorite(hotel),
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ],
-            ),
-          ),
+            );
+          },
         );
       },
     );
   }
 
   @override
-  Widget build(BuildContext context) =>
-      StreamBuilder<AccountRole?>(stream: _roleChanges, builder: _buildHome);
+  Widget build(BuildContext context) {
+    return StreamBuilder<AuthUser?>(
+      stream: _userChanges,
+      builder: (context, userSnapshot) {
+        final user = userSnapshot.data ?? _auth.currentUser;
+        return StreamBuilder<AccountRole>(
+          stream: _roleChanges,
+          builder: (context, roleSnapshot) {
+            final effectiveRole = roleSnapshot.data ?? AccountRole.guest;
+            final isOwnerMode = effectiveRole == AccountRole.owner;
 
-  Widget _buildHome(
-    BuildContext context,
-    AsyncSnapshot<AccountRole?> snapshot,
-  ) {
-    final role = snapshot.data;
-    final isOwner = role == AccountRole.owner;
-    return Scaffold(
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+            if (isOwnerMode) {
+              return Scaffold(
+                body: IndexedStack(
+                  index: _ownerTab,
+                  children: [
+                    OwnerHotels(
+                      repository: _hotels,
+                      onAddHotel: _addHotel,
+                    ),
+                    OwnerAllBookingsPage(repository: _hotels),
+                    WalletPage(
+                      repository: _hotels,
+                      walletStream: _ownerWallet,
+                      isHostMode: true,
+                    ),
+                    ProfilePage(
+                      user: user,
+                      role: effectiveRole,
+                      repository: _hotels,
+                      profilePhotoStream: _ownerProfilePhoto,
+                      signingOut: _signingOut,
+                      savingRole: _savingRole,
+                      onSwitchRole: () => _switchRole(AccountRole.guest),
+                      onPublishTap: _addHotel,
+                      onSignOut: _signOut,
+                    ),
+                  ],
+                ),
+                bottomNavigationBar: _DarkCurvedNavBar(
+                  selectedIndex: _ownerTab,
+                  onTap: (idx) => setState(() => _ownerTab = idx),
+                  items: const [
+                    (Icons.maps_home_work_rounded, 'Anuncios'),
+                    (Icons.event_note_rounded, 'Reservas'),
+                    (Icons.account_balance_wallet_rounded, 'Billetera'),
+                    (Icons.person_rounded, 'Perfil'),
+                  ],
+                ),
+              );
+            }
+
+            return Scaffold(
+              backgroundColor: const Color(0xFFF8F9FB),
+              body: IndexedStack(
+                index: _guestTab,
+                children: [
+                  _buildExploreTab(user),
+                  TripsPage(
+                    repository: _hotels,
+                    onExploreTap: () => setState(() => _guestTab = 0),
+                  ),
+                  WalletPage(
+                    repository: _hotels,
+                    walletStream: _guestWallet,
+                  ),
+                  ProfilePage(
+                    user: user,
+                    role: effectiveRole,
+                    repository: _hotels,
+                    profilePhotoStream: _guestProfilePhoto,
+                    signingOut: _signingOut,
+                    savingRole: _savingRole,
+                    onSwitchRole: () => _switchRole(AccountRole.owner),
+                    onPublishTap: _publishFromProfile,
+                    onOpenFavorites: _openFavoritesScreen,
+                    onSignOut: _signOut,
+                  ),
+                ],
+              ),
+              bottomNavigationBar: _DarkCurvedNavBar(
+                selectedIndex: _guestTab,
+                onTap: (idx) => setState(() => _guestTab = idx),
+                items: const [
+                  (Icons.home_rounded, 'Inicio'),
+                  (Icons.shopping_bag_rounded, 'Viajes'),
+                  (Icons.account_balance_wallet_rounded, 'Billetera'),
+                  (Icons.person_rounded, 'Perfil'),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _FeaturedHorizontalCard extends StatelessWidget {
+  const _FeaturedHorizontalCard({
+    required this.hotel,
+    required this.isFavorite,
+    required this.onTap,
+    required this.onToggleFavorite,
+  });
+
+  final Hotel hotel;
+  final bool isFavorite;
+  final VoidCallback onTap;
+  final VoidCallback onToggleFavorite;
+
+  @override
+  Widget build(BuildContext context) {
+    final firstPhoto = hotel.imageUrls.isNotEmpty
+        ? hotel.imageUrls.first
+        : null;
+
+    return Material(
+      color: Colors.white,
+      elevation: 3,
+      shadowColor: Colors.black.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: SizedBox(
+          width: 278,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SizedBox(height: 12),
-              Text(switch (role) {
-                AccountRole.guest => 'Encuentra tu estancia',
-                AccountRole.owner => 'Mis hoteles',
-                null => 'Elige cómo usar Booking App',
-              }, style: Theme.of(context).textTheme.headlineMedium),
-              const SizedBox(height: 8),
-              if (role == AccountRole.guest)
-                Text(
-                  'Descubre un lugar cómodo para tu próximo viaje.',
-                  style: Theme.of(context).textTheme.bodyLarge,
-                ),
-              const SizedBox(height: 20),
-              _accountCard(context),
-              const SizedBox(height: 12),
-              if (snapshot.hasError)
-                const Text('No se pudo cargar tu rol.')
-              else if (snapshot.connectionState == ConnectionState.waiting)
-                const Center(child: CircularProgressIndicator())
-              else if (role == null) ...[
-                FilledButton(
-                  onPressed: _savingRole
-                      ? null
-                      : () => _setRole(AccountRole.guest),
-                  child: const Text('Continuar como huésped'),
-                ),
-                OutlinedButton(
-                  onPressed: _savingRole
-                      ? null
-                      : () => _setRole(AccountRole.owner),
-                  child: const Text('Continuar como propietario'),
-                ),
-              ] else
-                TextButton(
-                  onPressed: _savingRole
-                      ? null
-                      : () => _setRole(
-                          isOwner ? AccountRole.guest : AccountRole.owner,
+              Stack(
+                children: [
+                  PropertyPhoto(
+                    imageUrl: firstPhoto,
+                    propertyType: hotel.propertyType,
+                    width: 278,
+                    height: 192,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(22),
+                      bottom: Radius.circular(18),
+                    ),
+                  ),
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text(
+                        hotel.propertyType.label,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
                         ),
-                  child: Text(
-                    isOwner ? 'Cambiar a huésped' : 'Cambiar a propietario',
+                      ),
+                    ),
                   ),
-                ),
-              if (isOwner) ...[
-                OutlinedButton(
-                  onPressed: _savingRole ? null : _addHotel,
-                  child: const Text('Agregar hotel'),
-                ),
-                OwnerHotels(repository: _hotels),
-              ],
-              if (role == AccountRole.guest) ...[
-                const SizedBox(height: 24),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: Image.asset(
-                    'images/home.jpg',
-                    width: double.infinity,
-                    height: 220,
-                    fit: BoxFit.cover,
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: IconButton(
+                      onPressed: onToggleFavorite,
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.black.withValues(alpha: 0.30),
+                      ),
+                      icon: Icon(
+                        isFavorite ? Icons.favorite : Icons.favorite_border,
+                        color: isFavorite ? AppTheme.brandCoral : Colors.white,
+                        size: 20,
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 24),
-                Text('Hoteles', style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 12),
-                StreamBuilder<List<Hotel>>(
-                  stream: _hotelChanges,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return const Text('No se pudo cargar el catálogo.');
-                    }
-                    if (!snapshot.hasData) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    final hotels = snapshot.data!;
-                    if (hotels.isEmpty) {
-                      return const Text('Aún no hay hoteles publicados.');
-                    }
-                    return Column(
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        for (final hotel in hotels)
-                          Card(
-                            child: ListTile(
-                              title: Text(hotel.name),
-                              subtitle: Text(hotel.location),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => _openHotelDetail(hotel),
+                        Expanded(
+                          child: Text(
+                            hotel.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF1A1A1A),
                             ),
                           ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '\$${hotel.nightlyRate}',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF1A1A1A),
+                          ),
+                        ),
                       ],
-                    );
-                  },
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.location_on,
+                          size: 17,
+                          color: Color(0xFF0D6EFD),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            hotel.location,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              color: Color(0xFF6E6E77),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryChipPill extends StatelessWidget {
+  const _CategoryChipPill({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(24),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF141414) : Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: selected
+                  ? const Color(0xFF141414)
+                  : const Color(0xFFE2E4EA),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 17,
+                color: selected ? Colors.white : const Color(0xFF444444),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? Colors.white : const Color(0xFF333333),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DarkCurvedNavBar extends StatelessWidget {
+  const _DarkCurvedNavBar({
+    required this.selectedIndex,
+    required this.onTap,
+    required this.items,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onTap;
+  final List<(IconData icon, String label)> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFF0F1115),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              for (var i = 0; i < items.length; i++)
+                Expanded(
+                  child: InkWell(
+                    onTap: () => onTap(i),
+                    borderRadius: BorderRadius.circular(24),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: selectedIndex == i
+                                  ? Colors.white
+                                  : Colors.transparent,
+                            ),
+                            child: Icon(
+                              items[i].$1,
+                              size: 22,
+                              color: selectedIndex == i
+                                  ? const Color(0xFF0F1115)
+                                  : Colors.white70,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            items[i].$2,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: selectedIndex == i
+                                  ? Colors.white
+                                  : Colors.white70,
+                              fontWeight: selectedIndex == i
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

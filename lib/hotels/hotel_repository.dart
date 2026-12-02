@@ -1,13 +1,36 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../wallet/wallet_models.dart';
 import 'hotel.dart';
 
 abstract class HotelRepository {
   Future<void> addHotel(Hotel hotel);
+  Future<void> updateHotel(Hotel hotel);
+  Future<void> deleteHotel(String hotelId);
   Stream<List<Hotel>> watchHotels();
-  Future<String> bookStay(Hotel hotel, StayDates dates);
-  Stream<AccountRole?> watchRole();
+  Future<String> bookStay(
+    Hotel hotel,
+    StayDates dates, {
+    int guests = 1,
+    SavedCard? paymentCard,
+  });
+  Future<void> cancelBooking(HotelBooking booking);
+  Stream<Set<int>> watchUnavailableDays(Hotel hotel);
+  Stream<List<HotelBooking>> watchGuestBookings();
+  Stream<Set<String>> watchFavoriteIds();
+  Future<void> toggleFavorite(String hotelId);
+  Stream<String?> watchProfilePhoto();
+  Future<void> setProfilePhoto(String? dataUrl);
+  Stream<WalletState> watchWallet();
+  Future<void> topUpWallet(int amount, {SavedCard? card});
+  Future<void> addSavedCard(SavedCard card);
+  Future<void> removeSavedCard(String cardId);
+  Future<int> redeemCoupon(String code);
+  Future<void> withdrawHostEarnings(int amount, String clabe);
+  Stream<AccountRole> watchRole();
   Future<void> setRole(AccountRole role);
   Stream<List<Hotel>> watchOwnedHotels();
   Stream<List<HotelBooking>> watchHotelBookings(Hotel hotel);
@@ -18,37 +41,60 @@ enum AccountRole { guest, owner }
 class HotelBooking {
   const HotelBooking({
     required this.id,
+    this.hotelId = '',
+    this.hotelName = '',
+    this.hotelLocation = '',
+    this.imageUrl,
+    this.propertyType = PropertyType.hotel,
+    this.guestName = 'Viajero',
+    this.guestsCount = 1,
     required this.startDay,
     required this.endDay,
     required this.nightlyRate,
+    this.cleaningFee = 0,
+    this.serviceFee = 0,
+    this.status = 'confirmed',
   });
 
   final String id;
+  final String hotelId;
+  final String hotelName;
+  final String hotelLocation;
+  final String? imageUrl;
+  final PropertyType propertyType;
+  final String guestName;
+  final int guestsCount;
   final int startDay;
   final int endDay;
   final int nightlyRate;
+  final int cleaningFee;
+  final int serviceFee;
+  final String status;
 
   DateTime get checkIn => DateTime.utc(1970, 1, 1 + startDay);
   DateTime get checkOut => DateTime.utc(1970, 1, 1 + endDay);
-  int get total => (endDay - startDay) * nightlyRate;
+  int get nightCount => endDay - startDay;
+  int get subtotal => nightCount * nightlyRate;
+  int get total => subtotal + cleaningFee + serviceFee;
+  bool get isCancelled => status == 'cancelled';
 }
 
 class StayDates {
   StayDates(DateTime checkIn, DateTime checkOut)
-    : startDay = _calendarDay(checkIn),
-      endDay = _calendarDay(checkOut) {
+    : startDay = calendarDay(checkIn),
+      endDay = calendarDay(checkOut) {
     if (nightCount < 1 || nightCount > maxNights) {
       throw ArgumentError('Invalid stay length');
     }
   }
 
-  static const maxNights = 7;
+  static const maxNights = 14;
   final int startDay;
   final int endDay;
 
   int get nightCount => endDay - startDay;
 
-  static int _calendarDay(DateTime date) =>
+  static int calendarDay(DateTime date) =>
       DateTime.utc(date.year, date.month, date.day).millisecondsSinceEpoch ~/
       Duration.millisecondsPerDay;
 }
@@ -58,50 +104,607 @@ class StayUnavailable implements Exception {
 }
 
 class FirestoreHotelRepository implements HotelRepository {
+  static bool _legacyRulesDetected = false;
+  static final Set<String> _sessionFavorites = <String>{};
+  static final List<HotelBooking> _sessionTrips = <HotelBooking>[];
+  static final Map<String, String?> _sessionProfilePhotos = <String, String?>{};
+  static final Map<String, Hotel> _sessionHotelExtras = <String, Hotel>{};
+  static final Map<String, WalletState> _sessionWallets =
+      <String, WalletState>{};
+  final StreamController<Set<String>> _localFavCtrl =
+      StreamController<Set<String>>.broadcast();
+  final StreamController<List<HotelBooking>> _localTripsCtrl =
+      StreamController<List<HotelBooking>>.broadcast();
+  final StreamController<void> _localPhotoCtrl =
+      StreamController<void>.broadcast();
+  final StreamController<void> _localWalletCtrl =
+      StreamController<void>.broadcast();
+
   CollectionReference<Map<String, dynamic>> get _hotels =>
       FirebaseFirestore.instance.collection('hotels');
 
+  User? get _currentUser => FirebaseAuth.instance.currentUser;
+
   String get _userId {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = _currentUser;
     if (user == null) throw StateError('No active session');
     return user.uid;
   }
 
-  DocumentReference<Map<String, dynamic>> get _profile =>
-      FirebaseFirestore.instance.collection('profiles').doc(_userId);
+  DocumentReference<Map<String, dynamic>> _profileFor(String uid) =>
+      FirebaseFirestore.instance.collection('profiles').doc(uid);
 
   @override
-  Stream<AccountRole?> watchRole() => _profile.snapshots().map(
-    (snapshot) => switch (snapshot.data()?['role']) {
-      'guest' => AccountRole.guest,
-      'owner' => AccountRole.owner,
-      _ => null,
-    },
-  );
+  Stream<AccountRole> watchRole() {
+    return FirebaseAuth.instance.authStateChanges().asyncExpand((user) {
+      if (user == null) {
+        return Stream<AccountRole>.value(AccountRole.guest);
+      }
+      return _profileFor(user.uid).snapshots().map(
+        (snapshot) => switch (snapshot.data()?['role']) {
+          'owner' => AccountRole.owner,
+          _ => AccountRole.guest,
+        },
+      );
+    });
+  }
 
   @override
-  Future<void> setRole(AccountRole role) => _profile.set({'role': role.name});
+  Future<void> setRole(AccountRole role) async {
+    final profile = _profileFor(_userId);
+    if (_legacyRulesDetected) {
+      await profile.set({'role': role.name});
+      return;
+    }
+    try {
+      await profile.set({'role': role.name}, SetOptions(merge: true));
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        _legacyRulesDetected = true;
+        await profile.set({'role': role.name});
+      } else {
+        rethrow;
+      }
+    }
+  }
 
   @override
-  Stream<List<Hotel>> watchHotels() => _watchHotels(_hotels.orderBy('name'));
+  Stream<String?> watchProfilePhoto() {
+    return FirebaseAuth.instance.authStateChanges().asyncExpand((user) {
+      if (user == null) return Stream<String?>.value(null);
+      final controller = StreamController<String?>();
+      String? cloudPhoto;
+
+      void emitCurrent() {
+        if (!controller.isClosed) {
+          final hasLocal = _sessionProfilePhotos.containsKey(user.uid);
+          controller.add(
+            hasLocal ? _sessionProfilePhotos[user.uid] : cloudPhoto,
+          );
+        }
+      }
+
+      final cloudSub = _profileFor(user.uid).snapshots().listen(
+        (snap) {
+          cloudPhoto = snap.data()?['photoData'] as String?;
+          emitCurrent();
+        },
+        onError: (_) => emitCurrent(),
+      );
+      final localSub = _localPhotoCtrl.stream.listen((_) => emitCurrent());
+      emitCurrent();
+
+      controller.onCancel = () {
+        cloudSub.cancel();
+        localSub.cancel();
+      };
+      return controller.stream;
+    });
+  }
 
   @override
-  Stream<List<Hotel>> watchOwnedHotels() =>
-      _watchHotels(_hotels.where('ownerId', isEqualTo: _userId));
+  Future<void> setProfilePhoto(String? dataUrl) async {
+    final uid = _userId;
+    _sessionProfilePhotos[uid] = dataUrl;
+    _localPhotoCtrl.add(null);
+    if (_legacyRulesDetected) return;
+    try {
+      await _profileFor(uid).set(
+        {'photoData': dataUrl},
+        SetOptions(merge: true),
+      );
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        _legacyRulesDetected = true;
+        return;
+      }
+      rethrow;
+    }
+  }
+
+  WalletState _walletFromMap(Map<String, dynamic>? data) {
+    if (data == null) return const WalletState();
+    final rawCards = data['savedCards'];
+    final rawCoupons = data['redeemedCoupons'];
+    final rawTx = data['walletTransactions'];
+    return WalletState(
+      balance: (data['walletBalance'] as num?)?.toInt() ?? 0,
+      withdrawnTotal: (data['walletWithdrawn'] as num?)?.toInt() ?? 0,
+      cards: [
+        if (rawCards is Iterable)
+          for (final c in rawCards)
+            if (c is Map<String, dynamic>) SavedCard.fromMap(c),
+      ],
+      redeemedCoupons: {
+        if (rawCoupons is Iterable) ...rawCoupons.whereType<String>(),
+      },
+      transactions: [
+        if (rawTx is Iterable)
+          for (final t in rawTx)
+            if (t is Map<String, dynamic>) WalletTransaction.fromMap(t),
+      ],
+    );
+  }
+
+  Future<WalletState> _currentWalletFor(String uid) async {
+    if (_sessionWallets.containsKey(uid)) {
+      return _sessionWallets[uid]!;
+    }
+    try {
+      final snap = await _profileFor(uid).get();
+      final parsed = _walletFromMap(snap.data());
+      if (snap.data()?.containsKey('walletBalance') == true ||
+          snap.data()?.containsKey('savedCards') == true) {
+        _sessionWallets[uid] = parsed;
+      }
+      return parsed;
+    } catch (_) {
+      return const WalletState();
+    }
+  }
+
+  Future<void> _saveWallet(String uid, WalletState next) async {
+    final trimmedTx = next.transactions.length > 30
+        ? next.transactions.sublist(0, 30)
+        : next.transactions;
+    final cleanState = next.copyWith(transactions: trimmedTx);
+    _sessionWallets[uid] = cleanState;
+    _localWalletCtrl.add(null);
+    if (_legacyRulesDetected) return;
+
+    try {
+      await _profileFor(uid).set({
+        'walletBalance': cleanState.balance,
+        'walletWithdrawn': cleanState.withdrawnTotal,
+        'savedCards': [for (final c in cleanState.cards) c.toMap()],
+        'redeemedCoupons': cleanState.redeemedCoupons.toList(),
+        'walletTransactions': [
+          for (final t in cleanState.transactions) t.toMap(),
+        ],
+      }, SetOptions(merge: true));
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        _legacyRulesDetected = true;
+        return;
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Stream<WalletState> watchWallet() {
+    return FirebaseAuth.instance.authStateChanges().asyncExpand((user) {
+      if (user == null) {
+        return Stream<WalletState>.value(const WalletState());
+      }
+      final controller = StreamController<WalletState>();
+      WalletState cloudWallet = const WalletState();
+
+      void emitCurrent() {
+        if (!controller.isClosed) {
+          controller.add(_sessionWallets[user.uid] ?? cloudWallet);
+        }
+      }
+
+      final cloudSub = _profileFor(user.uid).snapshots().listen(
+        (snap) {
+          final data = snap.data();
+          if (data != null &&
+              (data.containsKey('walletBalance') ||
+                  data.containsKey('savedCards'))) {
+            cloudWallet = _walletFromMap(data);
+            _sessionWallets[user.uid] = cloudWallet;
+          }
+          emitCurrent();
+        },
+        onError: (_) => emitCurrent(),
+      );
+      final localSub = _localWalletCtrl.stream.listen((_) => emitCurrent());
+      emitCurrent();
+
+      controller.onCancel = () {
+        cloudSub.cancel();
+        localSub.cancel();
+      };
+      return controller.stream;
+    });
+  }
+
+  @override
+  Future<void> topUpWallet(int amount, {SavedCard? card}) async {
+    if (amount <= 0) throw const WalletException('Ingresa un monto válido.');
+    final uid = _userId;
+    final current = await _currentWalletFor(uid);
+    final label = card != null
+        ? 'Recarga con ${card.brand} •••• ${card.last4}'
+        : 'Recarga de saldo';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final tx = WalletTransaction(
+      id: 'tx-$now',
+      type: 'topup',
+      title: label,
+      amount: amount,
+      timestampMs: now,
+    );
+    await _saveWallet(
+      uid,
+      current.copyWith(
+        balance: current.balance + amount,
+        transactions: [tx, ...current.transactions],
+      ),
+    );
+  }
+
+  @override
+  Future<void> addSavedCard(SavedCard card) async {
+    final uid = _userId;
+    final current = await _currentWalletFor(uid);
+    await _saveWallet(uid, current.copyWith(cards: [...current.cards, card]));
+  }
+
+  @override
+  Future<void> removeSavedCard(String cardId) async {
+    final uid = _userId;
+    final current = await _currentWalletFor(uid);
+    await _saveWallet(
+      uid,
+      current.copyWith(
+        cards: [
+          for (final c in current.cards)
+            if (c.id != cardId) c,
+        ],
+      ),
+    );
+  }
+
+  @override
+  Future<int> redeemCoupon(String code) async {
+    final normalized = code.trim().toUpperCase();
+    final entry = AvailableCoupons.catalog[normalized];
+    if (entry == null) {
+      throw const WalletException('Ese código promocional no existe o expiró.');
+    }
+    final uid = _userId;
+    final current = await _currentWalletFor(uid);
+    if (current.redeemedCoupons.contains(normalized)) {
+      throw const WalletException('Ya canjeaste este cupón anteriormente.');
+    }
+    final bonus = entry.$1;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final tx = WalletTransaction(
+      id: 'cpn-$now',
+      type: 'coupon',
+      title: 'Cupón $normalized · ${entry.$2}',
+      amount: bonus,
+      timestampMs: now,
+    );
+    await _saveWallet(
+      uid,
+      current.copyWith(
+        balance: current.balance + bonus,
+        redeemedCoupons: {...current.redeemedCoupons, normalized},
+        transactions: [tx, ...current.transactions],
+      ),
+    );
+    return bonus;
+  }
+
+  @override
+  Future<void> withdrawHostEarnings(int amount, String clabe) async {
+    if (amount <= 0) {
+      throw const WalletException('No tienes ganancias disponibles para retirar.');
+    }
+    final uid = _userId;
+    final current = await _currentWalletFor(uid);
+    final tail = clabe.length >= 4 ? clabe.substring(clabe.length - 4) : clabe;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final tx = WalletTransaction(
+      id: 'wd-$now',
+      type: 'withdrawal',
+      title: 'Retiro a cuenta CLABE •••• $tail',
+      amount: -amount,
+      timestampMs: now,
+    );
+    await _saveWallet(
+      uid,
+      current.copyWith(
+        withdrawnTotal: current.withdrawnTotal + amount,
+        transactions: [tx, ...current.transactions],
+      ),
+    );
+  }
+
+  @override
+  Stream<Set<String>> watchFavoriteIds() {
+    return FirebaseAuth.instance.authStateChanges().asyncExpand((user) {
+      if (user == null) {
+        return Stream<Set<String>>.value(const <String>{});
+      }
+      final controller = StreamController<Set<String>>();
+      Set<String> cloudFavs = const <String>{};
+
+      void emitMerged() {
+        if (!controller.isClosed) {
+          controller.add({...cloudFavs, ..._sessionFavorites});
+        }
+      }
+
+      final cloudSub = _profileFor(user.uid).snapshots().listen(
+        (snapshot) {
+          final raw = snapshot.data()?['favoriteIds'];
+          if (raw is Iterable) {
+            cloudFavs = raw.whereType<String>().toSet();
+          } else {
+            cloudFavs = const <String>{};
+          }
+          emitMerged();
+        },
+        onError: (_) => emitMerged(),
+      );
+
+      final localSub = _localFavCtrl.stream.listen((_) => emitMerged());
+      emitMerged();
+
+      controller.onCancel = () {
+        cloudSub.cancel();
+        localSub.cancel();
+      };
+      return controller.stream;
+    });
+  }
+
+  @override
+  Future<void> toggleFavorite(String hotelId) async {
+    if (_sessionFavorites.contains(hotelId)) {
+      _sessionFavorites.remove(hotelId);
+    } else {
+      _sessionFavorites.add(hotelId);
+    }
+    _localFavCtrl.add({..._sessionFavorites});
+    if (_legacyRulesDetected) return;
+
+    final profile = _profileFor(_userId);
+    try {
+      final snapshot = await profile.get();
+      final current = <String>{
+        if (snapshot.data()?['favoriteIds'] case final Iterable<dynamic> items)
+          ...items.whereType<String>(),
+      };
+      if (_sessionFavorites.contains(hotelId)) {
+        current.add(hotelId);
+      } else {
+        current.remove(hotelId);
+      }
+      await profile.set(
+        {'favoriteIds': current.toList()},
+        SetOptions(merge: true),
+      );
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        _legacyRulesDetected = true;
+        return;
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Stream<List<Hotel>> watchHotels() {
+    return FirebaseAuth.instance.authStateChanges().asyncExpand(
+      (_) => _watchHotels(_hotels.orderBy('name')),
+    );
+  }
+
+  @override
+  Stream<List<Hotel>> watchOwnedHotels() {
+    return FirebaseAuth.instance.authStateChanges().asyncExpand((user) {
+      if (user == null) return Stream<List<Hotel>>.value(const []);
+      return _watchHotels(_hotels.where('ownerId', isEqualTo: user.uid));
+    });
+  }
 
   Stream<List<Hotel>> _watchHotels(Query<Map<String, dynamic>> query) =>
       query.snapshots().map(
-        (snapshot) => snapshot.docs.map((document) {
-          final data = document.data();
-          return Hotel(
-            id: document.id,
-            name: data['name'] as String,
-            location: data['location'] as String,
-            description: data['description'] as String,
-            nightlyRate: data['nightlyRate'] as int,
-          );
-        }).toList(),
+        (snapshot) => snapshot.docs.map(_hotelFromDoc).toList(),
       );
+
+  Hotel _hotelFromDoc(QueryDocumentSnapshot<Map<String, dynamic>> document) {
+    final data = document.data();
+    final cached = _sessionHotelExtras[document.id];
+    final cloudImages = [
+      if (data['imageUrls'] case final Iterable<dynamic> list)
+        ...list.whereType<String>(),
+    ];
+    return Hotel(
+      id: document.id,
+      ownerId: data['ownerId'] as String?,
+      hostName:
+          (data['hostName'] as String?) ??
+          cached?.hostName ??
+          'Anfitrión verificado',
+      name: (data['name'] as String?) ?? 'Alojamiento',
+      location: (data['location'] as String?) ?? '',
+      description: (data['description'] as String?) ?? '',
+      nightlyRate: (data['nightlyRate'] as num?)?.toInt() ?? 1000,
+      cleaningFee:
+          (data['cleaningFee'] as num?)?.toInt() ?? cached?.cleaningFee ?? 0,
+      propertyType: data['propertyType'] != null
+          ? PropertyType.fromName(data['propertyType'] as String?)
+          : (cached?.propertyType ?? PropertyType.hotel),
+      maxGuests: (data['maxGuests'] as num?)?.toInt() ?? cached?.maxGuests ?? 2,
+      bedrooms: (data['bedrooms'] as num?)?.toInt() ?? cached?.bedrooms ?? 1,
+      beds: (data['beds'] as num?)?.toInt() ?? cached?.beds ?? 1,
+      bathrooms: (data['bathrooms'] as num?)?.toInt() ?? cached?.bathrooms ?? 1,
+      unitsAvailable:
+          (data['unitsAvailable'] as num?)?.toInt() ??
+          cached?.unitsAvailable ??
+          1,
+      amenities: [
+        if (data['amenities'] case final Iterable<dynamic> list)
+          ...list.whereType<String>()
+        else if (cached != null)
+          ...cached.amenities
+        else
+          ...const ['wifi', 'ac'],
+      ],
+      imageUrls: cloudImages.isNotEmpty
+          ? cloudImages
+          : (cached?.imageUrls ?? const []),
+      rating: (data['rating'] as num?)?.toDouble() ?? 4.85,
+      reviewCount: (data['reviewCount'] as num?)?.toInt() ?? 12,
+    );
+  }
+
+  Map<String, dynamic> _hotelToMap(Hotel hotel, {required String ownerId}) {
+    final user = _currentUser;
+    final hostLabel = user?.displayName?.trim().isNotEmpty == true
+        ? user!.displayName!.trim()
+        : hotel.hostName;
+    return {
+      'ownerId': ownerId,
+      'hostName': hostLabel,
+      'name': hotel.name,
+      'location': hotel.location,
+      'description': hotel.description,
+      'nightlyRate': hotel.nightlyRate,
+      'cleaningFee': hotel.cleaningFee,
+      'propertyType': hotel.propertyType.name,
+      'maxGuests': hotel.maxGuests,
+      'bedrooms': hotel.bedrooms,
+      'beds': hotel.beds,
+      'bathrooms': hotel.bathrooms,
+      'unitsAvailable': hotel.unitsAvailable < 1 ? 1 : hotel.unitsAvailable,
+      'amenities': hotel.amenities,
+      'imageUrls': hotel.imageUrls,
+      'rating': hotel.rating,
+      'reviewCount': hotel.reviewCount,
+    };
+  }
+
+  @override
+  Future<void> addHotel(Hotel hotel) async {
+    final uid = _userId;
+    if (_legacyRulesDetected) {
+      final ref = await _hotels.add({
+        'ownerId': uid,
+        'name': hotel.name,
+        'location': hotel.location,
+        'description': hotel.description,
+        'nightlyRate': hotel.nightlyRate,
+      });
+      _sessionHotelExtras[ref.id] = hotel.copyWith(id: ref.id, ownerId: uid);
+      return;
+    }
+    try {
+      await _hotels.add(_hotelToMap(hotel, ownerId: uid));
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        _legacyRulesDetected = true;
+        final ref = await _hotels.add({
+          'ownerId': uid,
+          'name': hotel.name,
+          'location': hotel.location,
+          'description': hotel.description,
+          'nightlyRate': hotel.nightlyRate,
+        });
+        _sessionHotelExtras[ref.id] = hotel.copyWith(id: ref.id, ownerId: uid);
+      } else {
+        rethrow;
+      }
+    }
+  }
+
+  @override
+  Future<void> updateHotel(Hotel hotel) async {
+    final id = hotel.id;
+    if (id == null) throw ArgumentError('Expected a saved hotel');
+    _sessionHotelExtras[id] = hotel;
+    try {
+      await _hotels.doc(id).update(_hotelToMap(hotel, ownerId: _userId));
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') rethrow;
+    }
+  }
+
+  @override
+  Future<void> deleteHotel(String hotelId) async {
+    await _hotels.doc(hotelId).delete();
+  }
+
+  @override
+  Stream<Set<int>> watchUnavailableDays(Hotel hotel) {
+    final hotelId = hotel.id;
+    if (hotelId == null) return Stream<Set<int>>.value(const <int>{});
+    final capacity = hotel.unitsAvailable < 1 ? 1 : hotel.unitsAvailable;
+
+    return _hotels
+        .doc(hotelId)
+        .collection('reservedNights')
+        .snapshots()
+        .map((snapshot) {
+          final fullDays = <int>{};
+          for (final doc in snapshot.docs) {
+            final data = doc.data();
+            final day = (data['day'] as num?)?.toInt() ?? int.tryParse(doc.id);
+            final booked = (data['bookedUnits'] as num?)?.toInt() ?? 1;
+            if (day != null && booked >= capacity) {
+              fullDays.add(day);
+            }
+          }
+          return fullDays;
+        })
+        .handleError((_) {});
+  }
+
+  HotelBooking _bookingFromDoc(
+    String id,
+    Map<String, dynamic> data, {
+    Hotel? fallbackHotel,
+  }) {
+    return HotelBooking(
+      id: id,
+      hotelId: (data['hotelId'] as String?) ?? fallbackHotel?.id ?? '',
+      hotelName: (data['hotelName'] as String?) ?? fallbackHotel?.name ?? '',
+      hotelLocation:
+          (data['hotelLocation'] as String?) ?? fallbackHotel?.location ?? '',
+      imageUrl:
+          (data['imageUrl'] as String?) ??
+          (fallbackHotel?.imageUrls.isNotEmpty == true
+              ? fallbackHotel!.imageUrls.first
+              : null),
+      propertyType: PropertyType.fromName(
+        (data['propertyType'] as String?) ?? fallbackHotel?.propertyType.name,
+      ),
+      guestName: (data['guestName'] as String?) ?? 'Viajero',
+      guestsCount: (data['guestsCount'] as num?)?.toInt() ?? 1,
+      startDay: (data['startDay'] as num).toInt(),
+      endDay: (data['endDay'] as num).toInt(),
+      nightlyRate: (data['nightlyRate'] as num).toInt(),
+      cleaningFee: (data['cleaningFee'] as num?)?.toInt() ?? 0,
+      serviceFee: (data['serviceFee'] as num?)?.toInt() ?? 0,
+      status: (data['status'] as String?) ?? 'confirmed',
+    );
+  }
 
   @override
   Stream<List<HotelBooking>> watchHotelBookings(Hotel hotel) {
@@ -116,63 +719,288 @@ class FirestoreHotelRepository implements HotelRepository {
         .map(
           (snapshot) => [
             for (final document in snapshot.docs)
-              HotelBooking(
-                id: document.id,
-                startDay: document.data()['startDay'] as int,
-                endDay: document.data()['endDay'] as int,
-                nightlyRate: document.data()['nightlyRate'] as int,
+              _bookingFromDoc(
+                document.id,
+                document.data(),
+                fallbackHotel: hotel,
               ),
           ],
         );
   }
 
   @override
-  Future<void> addHotel(Hotel hotel) async {
-    await _hotels.add({
-      'ownerId': _userId,
-      'name': hotel.name,
-      'location': hotel.location,
-      'description': hotel.description,
-      'nightlyRate': hotel.nightlyRate,
+  Stream<List<HotelBooking>> watchGuestBookings() {
+    return FirebaseAuth.instance.authStateChanges().asyncExpand((user) {
+      if (user == null) return Stream<List<HotelBooking>>.value(const []);
+      final controller = StreamController<List<HotelBooking>>();
+      List<HotelBooking> cloudTrips = const <HotelBooking>[];
+
+      void emitMerged() {
+        if (controller.isClosed) return;
+        final byId = <String, HotelBooking>{
+          for (final t in _sessionTrips) t.id: t,
+          for (final t in cloudTrips) t.id: t,
+        };
+        final list = byId.values.toList()
+          ..sort((a, b) => b.startDay.compareTo(a.startDay));
+        controller.add(list);
+      }
+
+      final cloudSub = _profileFor(user.uid).collection('trips').snapshots().listen(
+        (snap) {
+          cloudTrips = [
+            for (final doc in snap.docs) _bookingFromDoc(doc.id, doc.data()),
+          ];
+          emitMerged();
+        },
+        onError: (_) => emitMerged(),
+      );
+      final localSub = _localTripsCtrl.stream.listen((_) => emitMerged());
+      emitMerged();
+
+      controller.onCancel = () {
+        cloudSub.cancel();
+        localSub.cancel();
+      };
+      return controller.stream;
     });
   }
 
   @override
-  Future<String> bookStay(Hotel hotel, StayDates dates) async {
-    final user = FirebaseAuth.instance.currentUser;
+  Future<String> bookStay(
+    Hotel hotel,
+    StayDates dates, {
+    int guests = 1,
+    SavedCard? paymentCard,
+  }) async {
+    final user = _currentUser;
     final hotelId = hotel.id;
     if (user == null || hotelId == null) {
       throw StateError('Booking requires a signed-in guest and a saved hotel');
     }
 
+    final capacity = hotel.unitsAvailable < 1 ? 1 : hotel.unitsAvailable;
+    final subtotal = dates.nightCount * hotel.nightlyRate;
+    final serviceFee = (subtotal * 0.08).round();
+    final totalCost = subtotal + hotel.cleaningFee + serviceFee;
+
+    final currentWallet = await _currentWalletFor(user.uid);
+    if (paymentCard == null && currentWallet.balance < totalCost) {
+      throw const InsufficientFundsException();
+    }
+
     final hotelRef = _hotels.doc(hotelId);
-    final booking = hotelRef.collection('bookings').doc();
+    final bookingRef = hotelRef.collection('bookings').doc();
+    final guestTripRef = _profileFor(user.uid)
+        .collection('trips')
+        .doc(bookingRef.id);
     final nights = [
       for (var day = dates.startDay; day < dates.endDay; day++)
         hotelRef.collection('reservedNights').doc(day.toString()),
     ];
 
-    await FirebaseFirestore.instance.runTransaction<void>((transaction) async {
-      for (final night in nights) {
-        if ((await transaction.get(night)).exists) {
-          throw const StayUnavailable();
-        }
-      }
+    final guestLabel = user.displayName?.trim().isNotEmpty == true
+        ? user.displayName!.trim()
+        : (user.email ?? 'Viajero');
 
-      transaction.set(booking, {
-        'guestId': user.uid,
-        'startDay': dates.startDay,
-        'endDay': dates.endDay,
-        'nightlyRate': hotel.nightlyRate,
-        'createdAt': FieldValue.serverTimestamp(),
+    try {
+      await FirebaseFirestore.instance.runTransaction<void>((
+        transaction,
+      ) async {
+        final nightCounts = <int>[];
+        for (final night in nights) {
+          final snap = await transaction.get(night);
+          final currentBooked = snap.exists
+              ? ((snap.data()?['bookedUnits'] as num?)?.toInt() ?? 1)
+              : 0;
+          if (currentBooked >= capacity) {
+            throw const StayUnavailable();
+          }
+          nightCounts.add(currentBooked);
+        }
+
+        final payload = <String, dynamic>{
+          'guestId': user.uid,
+          'guestName': guestLabel,
+          'guestsCount': guests,
+          'hotelId': hotelId,
+          'hotelName': hotel.name,
+          'hotelLocation': hotel.location,
+          'imageUrl': hotel.imageUrls.isNotEmpty ? hotel.imageUrls.first : null,
+          'propertyType': hotel.propertyType.name,
+          'startDay': dates.startDay,
+          'endDay': dates.endDay,
+          'nightlyRate': hotel.nightlyRate,
+          'cleaningFee': hotel.cleaningFee,
+          'serviceFee': serviceFee,
+          'status': 'confirmed',
+          'createdAt': FieldValue.serverTimestamp(),
+        };
+
+        transaction.set(bookingRef, payload);
+        transaction.set(guestTripRef, payload);
+
+        for (var index = 0; index < nights.length; index++) {
+          transaction.set(nights[index], {
+            'bookingId': bookingRef.id,
+            'day': dates.startDay + index,
+            'bookedUnits': nightCounts[index] + 1,
+          });
+        }
       });
-      for (var index = 0; index < nights.length; index++) {
-        transaction.set(nights[index], {
-          'bookingId': booking.id,
-          'day': dates.startDay + index,
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') rethrow;
+      // Respaldo compatible con las reglas anteriores de Firebase si aún no se han desplegado
+      await FirebaseFirestore.instance.runTransaction<void>((
+        transaction,
+      ) async {
+        for (final night in nights) {
+          if ((await transaction.get(night)).exists) {
+            throw const StayUnavailable();
+          }
+        }
+        transaction.set(bookingRef, {
+          'guestId': user.uid,
+          'startDay': dates.startDay,
+          'endDay': dates.endDay,
+          'nightlyRate': hotel.nightlyRate,
+          'createdAt': FieldValue.serverTimestamp(),
         });
+        for (var index = 0; index < nights.length; index++) {
+          transaction.set(nights[index], {
+            'bookingId': bookingRef.id,
+            'day': dates.startDay + index,
+          });
+        }
+      });
+    }
+
+    _sessionTrips.insert(
+      0,
+      HotelBooking(
+        id: bookingRef.id,
+        hotelId: hotelId,
+        hotelName: hotel.name,
+        hotelLocation: hotel.location,
+        imageUrl: hotel.imageUrls.isNotEmpty ? hotel.imageUrls.first : null,
+        propertyType: hotel.propertyType,
+        guestName: guestLabel,
+        guestsCount: guests,
+        startDay: dates.startDay,
+        endDay: dates.endDay,
+        nightlyRate: hotel.nightlyRate,
+        cleaningFee: hotel.cleaningFee,
+        serviceFee: serviceFee,
+      ),
+    );
+    _localTripsCtrl.add(List.unmodifiable(_sessionTrips));
+
+    // Registrar el cargo en Billetera o Tarjeta guardada
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final payTitle = paymentCard == null
+        ? 'Estancia · ${hotel.name}'
+        : 'Pago ${paymentCard.brand} •••• ${paymentCard.last4} · ${hotel.name}';
+    final tx = WalletTransaction(
+      id: 'pay-${bookingRef.id}',
+      type: 'payment',
+      title: payTitle,
+      amount: -totalCost,
+      timestampMs: now,
+    );
+    await _saveWallet(
+      user.uid,
+      currentWallet.copyWith(
+        balance: paymentCard == null
+            ? currentWallet.balance - totalCost
+            : currentWallet.balance,
+        transactions: [tx, ...currentWallet.transactions],
+      ),
+    );
+
+    return bookingRef.id;
+  }
+
+  @override
+  Future<void> cancelBooking(HotelBooking booking) async {
+    final user = _currentUser;
+    if (user == null || booking.hotelId.isEmpty || booking.isCancelled) return;
+
+    final hotelRef = _hotels.doc(booking.hotelId);
+    final bookingRef = hotelRef.collection('bookings').doc(booking.id);
+    final guestTripRef = _profileFor(user.uid)
+        .collection('trips')
+        .doc(booking.id);
+    final nights = [
+      for (var day = booking.startDay; day < booking.endDay; day++)
+        hotelRef.collection('reservedNights').doc(day.toString()),
+    ];
+
+    try {
+      await FirebaseFirestore.instance.runTransaction<void>((
+        transaction,
+      ) async {
+        final snapshots = [
+          for (final night in nights) await transaction.get(night),
+        ];
+
+        transaction.update(bookingRef, {'status': 'cancelled'});
+        transaction.update(guestTripRef, {'status': 'cancelled'});
+
+        for (var i = 0; i < nights.length; i++) {
+          final snap = snapshots[i];
+          if (!snap.exists) continue;
+          final current = (snap.data()?['bookedUnits'] as num?)?.toInt() ?? 1;
+          if (current <= 1) {
+            transaction.delete(nights[i]);
+          } else {
+            transaction.update(nights[i], {'bookedUnits': current - 1});
+          }
+        }
+      });
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') rethrow;
+    }
+
+    for (var i = 0; i < _sessionTrips.length; i++) {
+      if (_sessionTrips[i].id == booking.id) {
+        final item = _sessionTrips[i];
+        _sessionTrips[i] = HotelBooking(
+          id: item.id,
+          hotelId: item.hotelId,
+          hotelName: item.hotelName,
+          hotelLocation: item.hotelLocation,
+          imageUrl: item.imageUrl,
+          propertyType: item.propertyType,
+          guestName: item.guestName,
+          guestsCount: item.guestsCount,
+          startDay: item.startDay,
+          endDay: item.endDay,
+          nightlyRate: item.nightlyRate,
+          cleaningFee: item.cleaningFee,
+          serviceFee: item.serviceFee,
+          status: 'cancelled',
+        );
       }
-    });
-    return booking.id;
+    }
+    _localTripsCtrl.add(List.unmodifiable(_sessionTrips));
+
+    // Reembolso automático del total a la Billetera del viajero
+    final currentWallet = await _currentWalletFor(user.uid);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final refundTx = WalletTransaction(
+      id: 'ref-${booking.id}',
+      type: 'refund',
+      title:
+          'Reembolso · ${booking.hotelName.isEmpty ? 'Reserva cancelada' : booking.hotelName}',
+      amount: booking.total,
+      timestampMs: now,
+    );
+    await _saveWallet(
+      user.uid,
+      currentWallet.copyWith(
+        balance: currentWallet.balance + booking.total,
+        transactions: [refundTx, ...currentWallet.transactions],
+      ),
+    );
   }
 }
