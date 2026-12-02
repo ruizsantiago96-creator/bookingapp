@@ -61,10 +61,13 @@ class FakeAuthService implements AuthService {
 
 class FakeHotelRepository implements HotelRepository {
   Hotel? savedHotel;
+  StayDates? bookedDates;
+  bool stayUnavailable = false;
 
   @override
   Stream<List<Hotel>> watchHotels() => Stream.value(const [
     Hotel(
+      id: 'hotel-centro',
       name: 'Hotel Centro',
       location: 'Puebla',
       description: 'Habitaciones cerca del centro histórico.',
@@ -76,16 +79,87 @@ class FakeHotelRepository implements HotelRepository {
   Future<void> addHotel(Hotel hotel) async {
     savedHotel = hotel;
   }
+
+  @override
+  Future<String> bookStay(Hotel hotel, StayDates dates) async {
+    if (stayUnavailable) throw const StayUnavailable();
+    bookedDates = dates;
+    return 'test-reference';
+  }
 }
 
 void main() {
+  testWidgets('Guests can confirm an available stay from the hotel detail', (
+    tester,
+  ) async {
+    final auth = FakeAuthService(
+      initialUser: const AuthUser(email: 'guest@example.com'),
+    );
+    final hotels = FakeHotelRepository()..stayUnavailable = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(authService: auth, hotelRepository: hotels),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Hotel Centro'), 200);
+    await tester.tap(find.text('Hotel Centro'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reservar'));
+    await tester.pumpAndSettle();
+
+    final confirm = find.widgetWithText(FilledButton, 'Confirmar reserva');
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    await tester.tap(find.text('Elegir fechas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.edit_outlined));
+    await tester.pumpAndSettle();
+
+    final today = DateTime.now();
+    final dialog = find.byType(DateRangePickerDialog);
+    final format = MaterialLocalizations.of(tester.element(dialog))
+        .formatCompactDate;
+    final fields = find.descendant(
+      of: dialog,
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(fields.at(0), format(today));
+    await tester.enterText(
+      fields.at(1),
+      format(DateTime(today.year, today.month, today.day + 2)),
+    );
+    await tester.tap(
+      find.descendant(of: dialog, matching: find.text('Elegir fechas')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2 noches · 2400 MXN'), findsOneWidget);
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Hay noches ocupadas. Elige otras fechas.'),
+      findsOneWidget,
+    );
+    expect(hotels.bookedDates, isNull);
+
+    hotels.stayUnavailable = false;
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(hotels.bookedDates?.nightCount, 2);
+    expect(find.text('Folio: test-reference'), findsOneWidget);
+    expect(confirm, findsNothing);
+    await auth.dispose();
+  });
+
   testWidgets('Hotel publishing validates and saves the form', (tester) async {
     final auth = FakeAuthService(
       initialUser: const AuthUser(email: 'owner@example.com'),
     );
     final hotels = FakeHotelRepository();
     await tester.pumpWidget(
-      MaterialApp(home: AuthGate(authService: auth, hotelRepository: hotels)),
+      MaterialApp(
+        home: AuthGate(authService: auth, hotelRepository: hotels),
+      ),
     );
     await tester.pumpAndSettle();
 

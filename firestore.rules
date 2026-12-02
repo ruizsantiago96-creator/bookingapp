@@ -14,10 +14,59 @@ service cloud.firestore {
         && request.resource.data.nightlyRate is int
         && request.resource.data.nightlyRate >= 1
         && request.resource.data.nightlyRate <= 1000000;
-    }
-  }
 
-  function validText(value, maxLength) {
-    return value is string && value.size() <= maxLength && value.matches('(?s).*[^\\s].*');
+      match /bookings/{bookingId} {
+        allow read: if request.auth != null && resource.data.guestId == request.auth.uid;
+        allow create: if request.auth != null && validBooking(hotelId, bookingId);
+      }
+
+      match /reservedNights/{nightId} {
+        allow get: if request.auth != null;
+        allow create: if request.auth != null && validNight(hotelId, nightId);
+      }
+    }
+
+    function validText(value, maxLength) {
+      return value is string && value.size() <= maxLength && value.matches('(?s).*[^\\s].*');
+    }
+
+    function validBooking(hotelId, bookingId) {
+      let booking = request.resource.data;
+      let start = booking.startDay;
+      let end = booking.endDay;
+      let hotel = get(/databases/$(database)/documents/hotels/$(hotelId)).data;
+      return booking.keys().hasOnly(['guestId', 'startDay', 'endDay', 'nightlyRate', 'createdAt'])
+        && booking.guestId == request.auth.uid
+        && start is int && end is int
+        && end > start && end - start <= 7
+        && start * 86400000 > request.time.toMillis() - 2 * 86400000
+        && end * 86400000 <= request.time.toMillis() + 366 * 86400000
+        && booking.nightlyRate == hotel.nightlyRate
+        && booking.createdAt == request.time
+        && hasNight(hotelId, bookingId, start)
+        && (start + 1 >= end || hasNight(hotelId, bookingId, start + 1))
+        && (start + 2 >= end || hasNight(hotelId, bookingId, start + 2))
+        && (start + 3 >= end || hasNight(hotelId, bookingId, start + 3))
+        && (start + 4 >= end || hasNight(hotelId, bookingId, start + 4))
+        && (start + 5 >= end || hasNight(hotelId, bookingId, start + 5))
+        && (start + 6 >= end || hasNight(hotelId, bookingId, start + 6));
+    }
+
+    function hasNight(hotelId, bookingId, day) {
+      let nightId = string(day);
+      let night = getAfter(/databases/$(database)/documents/hotels/$(hotelId)/reservedNights/$(nightId));
+      return night.data.bookingId == bookingId;
+    }
+
+    function validNight(hotelId, nightId) {
+      let night = request.resource.data;
+      let bookingId = night.bookingId;
+      let booking = getAfter(/databases/$(database)/documents/hotels/$(hotelId)/bookings/$(bookingId)).data;
+      return night.keys().hasOnly(['bookingId', 'day'])
+        && night.day is int && nightId == string(night.day)
+        && booking.guestId == request.auth.uid
+        && booking.createdAt == request.time
+        && night.day >= booking.startDay && night.day < booking.endDay;
+    }
   }
 }

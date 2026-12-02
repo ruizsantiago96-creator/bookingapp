@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../hotels/hotel.dart';
+import '../hotels/hotel_repository.dart';
+import 'book_stay.dart';
 
 class HotelDetail extends StatelessWidget {
-  const HotelDetail({super.key, required this.hotel});
+  const HotelDetail({super.key, required this.hotel, required this.repository});
 
   final Hotel hotel;
+  final HotelRepository repository;
 
   @override
   Widget build(BuildContext context) {
@@ -25,9 +28,13 @@ class HotelDetail extends StatelessWidget {
           const SizedBox(height: 12),
           Text(hotel.description),
           const SizedBox(height: 24),
-          const FilledButton(
-            onPressed: null,
-            child: Text('Reservas disponibles próximamente'),
+          FilledButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => BookStay(hotel: hotel, repository: repository),
+              ),
+            ),
+            child: const Text('Reservar'),
           ),
         ],
       ),

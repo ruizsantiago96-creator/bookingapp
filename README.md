@@ -2,7 +2,7 @@
 
 A Flutter hotel booking app built as a learning project. It follows the early UI stages of [Shivam Gupta's tutorial](https://www.youtube.com/watch?v=04k2G18ozPw). This repository contains independently written code.
 
-## Current milestone: authentication and hotel catalog
+## Current milestone: authentication, hotel catalog, and reservations
 
 - Home screen with a local image and a live Firestore hotel catalog.
 - Hotel publishing and hotel details with the selected listing's data.
@@ -11,9 +11,11 @@ A Flutter hotel booking app built as a learning project. It follows the early UI
 - The app opens at sign-in (or registration) when there is no active session.
 - A valid Firebase session unlocks Home and hotel details; sign-out returns to sign-in.
 - Home responds to the current user and offers sign-out.
-- Booking remains disabled until its service exists.
+- Guests can reserve a stay of one to seven nights and receive a confirmation reference.
+- Each listing has one bookable unit per night. Firestore saves the reservation
+  and its nightly availability records together to prevent overlapping stays.
 
-This app initializes the `bookingapp-ff02b` Firebase project on Android, web, and Windows. Account creation and login use Firebase Authentication. No booking is stored yet.
+This app initializes the `bookingapp-ff02b` Firebase project on Android, web, and Windows. Account creation and login use Firebase Authentication.
 
 ## Run
 
@@ -38,7 +40,7 @@ hotel under their own account.
 
 ## Next implementation stage
 
-1. Connect bookings to the backend.
+1. Add the hotel owner reservations view.
 2. Add email verification and any additional sign-in providers you need.
 3. Run `flutterfire configure` again when adding iOS, macOS, or another Firebase service.
 

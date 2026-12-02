@@ -55,9 +55,11 @@ class _HomeState extends State<Home> {
   }
 
   void _openHotelDetail(Hotel hotel) {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => HotelDetail(hotel: hotel)));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => HotelDetail(hotel: hotel, repository: _hotels),
+      ),
+    );
   }
 
   Future<void> _addHotel() async {
