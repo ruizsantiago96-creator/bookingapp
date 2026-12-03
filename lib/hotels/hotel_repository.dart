@@ -54,6 +54,7 @@ class HotelBooking {
     this.cleaningFee = 0,
     this.serviceFee = 0,
     this.status = 'confirmed',
+    this.paymentProvider,
   });
 
   final String id;
@@ -77,6 +78,7 @@ class HotelBooking {
   int get subtotal => nightCount * nightlyRate;
   int get total => subtotal + cleaningFee + serviceFee;
   bool get isCancelled => status == 'cancelled';
+  final String? paymentProvider;
 }
 
 class StayDates {
@@ -123,6 +125,9 @@ class FirestoreHotelRepository implements HotelRepository {
   CollectionReference<Map<String, dynamic>> get _hotels =>
       FirebaseFirestore.instance.collection('hotels');
 
+  CollectionReference<Map<String, dynamic>> get _rootBookings =>
+      FirebaseFirestore.instance.collection('bookings');
+
   User? get _currentUser => FirebaseAuth.instance.currentUser;
 
   String get _userId {
@@ -153,38 +158,72 @@ class FirestoreHotelRepository implements HotelRepository {
   Future<void> setRole(AccountRole role) =>
       _profileFor(_userId).set({'role': role.name}, SetOptions(merge: true));
 
+  Stream<T> _watchForUser<T>({
+    required T fallback,
+    required Stream<T> Function(User user) connect,
+  }) {
+    return Stream<T>.multi((controller) {
+      StreamSubscription<T>? innerSub;
+      final authSub = FirebaseAuth.instance.authStateChanges().listen(
+        (user) {
+          unawaited(innerSub?.cancel());
+          innerSub = null;
+          if (user == null) {
+            if (!controller.isClosed) controller.add(fallback);
+            return;
+          }
+          innerSub = connect(user).listen(
+            (value) {
+              if (!controller.isClosed) controller.add(value);
+            },
+            onError: (Object err, StackTrace st) {
+              if (!controller.isClosed) controller.addError(err, st);
+            },
+          );
+        },
+        onError: (Object err, StackTrace st) {
+          if (!controller.isClosed) controller.addError(err, st);
+        },
+      );
+      controller.onCancel = () async {
+        await innerSub?.cancel();
+        await authSub.cancel();
+      };
+    });
+  }
+
   @override
   Stream<String?> watchProfilePhoto() {
-    return FirebaseAuth.instance.authStateChanges().asyncExpand((user) {
-      if (user == null) return Stream<String?>.value(null);
-      final controller = StreamController<String?>();
-      String? cloudPhoto;
+    return _watchForUser<String?>(
+      fallback: null,
+      connect: (user) => Stream<String?>.multi((controller) {
+        String? cloudPhoto;
 
-      void emitCurrent() {
-        if (!controller.isClosed) {
-          final hasLocal = _sessionProfilePhotos.containsKey(user.uid);
-          controller.add(
-            hasLocal ? _sessionProfilePhotos[user.uid] : cloudPhoto,
-          );
+        void emitCurrent() {
+          if (!controller.isClosed) {
+            final hasLocal = _sessionProfilePhotos.containsKey(user.uid);
+            controller.add(
+              hasLocal ? _sessionProfilePhotos[user.uid] : cloudPhoto,
+            );
+          }
         }
-      }
 
-      final cloudSub = _profileFor(user.uid).snapshots().listen(
-        (snap) {
-          cloudPhoto = snap.data()?['photoData'] as String?;
-          emitCurrent();
-        },
-        onError: (_) => emitCurrent(),
-      );
-      final localSub = _localPhotoCtrl.stream.listen((_) => emitCurrent());
-      emitCurrent();
+        final cloudSub = _profileFor(user.uid).snapshots().listen(
+          (snap) {
+            cloudPhoto = snap.data()?['photoData'] as String?;
+            emitCurrent();
+          },
+          onError: (_) => emitCurrent(),
+        );
+        final localSub = _localPhotoCtrl.stream.listen((_) => emitCurrent());
+        emitCurrent();
 
-      controller.onCancel = () {
-        cloudSub.cancel();
-        localSub.cancel();
-      };
-      return controller.stream;
-    });
+        controller.onCancel = () async {
+          await cloudSub.cancel();
+          await localSub.cancel();
+        };
+      }),
+    );
   }
 
   @override
@@ -276,41 +315,39 @@ class FirestoreHotelRepository implements HotelRepository {
 
   @override
   Stream<WalletState> watchWallet() {
-    return FirebaseAuth.instance.authStateChanges().asyncExpand((user) {
-      if (user == null) {
-        return Stream<WalletState>.value(const WalletState());
-      }
-      final controller = StreamController<WalletState>();
-      WalletState cloudWallet = const WalletState();
+    return _watchForUser<WalletState>(
+      fallback: const WalletState(),
+      connect: (user) => Stream<WalletState>.multi((controller) {
+        WalletState cloudWallet = const WalletState();
 
-      void emitCurrent() {
-        if (!controller.isClosed) {
-          controller.add(_sessionWallets[user.uid] ?? cloudWallet);
-        }
-      }
-
-      final cloudSub = _profileFor(user.uid).snapshots().listen(
-        (snap) {
-          final data = snap.data();
-          if (data != null &&
-              (data.containsKey('walletBalance') ||
-                  data.containsKey('savedCards'))) {
-            cloudWallet = _walletFromMap(data);
-            _sessionWallets[user.uid] = cloudWallet;
+        void emitCurrent() {
+          if (!controller.isClosed) {
+            controller.add(_sessionWallets[user.uid] ?? cloudWallet);
           }
-          emitCurrent();
-        },
-        onError: (_) => emitCurrent(),
-      );
-      final localSub = _localWalletCtrl.stream.listen((_) => emitCurrent());
-      emitCurrent();
+        }
 
-      controller.onCancel = () {
-        cloudSub.cancel();
-        localSub.cancel();
-      };
-      return controller.stream;
-    });
+        final cloudSub = _profileFor(user.uid).snapshots().listen(
+          (snap) {
+            final data = snap.data();
+            if (data != null &&
+                (data.containsKey('walletBalance') ||
+                    data.containsKey('savedCards'))) {
+              cloudWallet = _walletFromMap(data);
+              _sessionWallets[user.uid] = cloudWallet;
+            }
+            emitCurrent();
+          },
+          onError: (_) => emitCurrent(),
+        );
+        final localSub = _localWalletCtrl.stream.listen((_) => emitCurrent());
+        emitCurrent();
+
+        controller.onCancel = () async {
+          await cloudSub.cancel();
+          await localSub.cancel();
+        };
+      }),
+    );
   }
 
   @override
@@ -435,41 +472,39 @@ class FirestoreHotelRepository implements HotelRepository {
 
   @override
   Stream<Set<String>> watchFavoriteIds() {
-    return FirebaseAuth.instance.authStateChanges().asyncExpand((user) {
-      if (user == null) {
-        return Stream<Set<String>>.value(const <String>{});
-      }
-      final controller = StreamController<Set<String>>();
-      Set<String> cloudFavs = const <String>{};
+    return _watchForUser<Set<String>>(
+      fallback: const <String>{},
+      connect: (user) => Stream<Set<String>>.multi((controller) {
+        Set<String> cloudFavs = const <String>{};
 
-      void emitMerged() {
-        if (!controller.isClosed) {
-          controller.add({...cloudFavs, ..._sessionFavorites});
-        }
-      }
-
-      final cloudSub = _profileFor(user.uid).snapshots().listen(
-        (snapshot) {
-          final raw = snapshot.data()?['favoriteIds'];
-          if (raw is Iterable) {
-            cloudFavs = raw.whereType<String>().toSet();
-          } else {
-            cloudFavs = const <String>{};
+        void emitMerged() {
+          if (!controller.isClosed) {
+            controller.add({...cloudFavs, ..._sessionFavorites});
           }
-          emitMerged();
-        },
-        onError: (_) => emitMerged(),
-      );
+        }
 
-      final localSub = _localFavCtrl.stream.listen((_) => emitMerged());
-      emitMerged();
+        final cloudSub = _profileFor(user.uid).snapshots().listen(
+          (snapshot) {
+            final raw = snapshot.data()?['favoriteIds'];
+            if (raw is Iterable) {
+              cloudFavs = raw.whereType<String>().toSet();
+            } else {
+              cloudFavs = const <String>{};
+            }
+            emitMerged();
+          },
+          onError: (_) => emitMerged(),
+        );
 
-      controller.onCancel = () {
-        cloudSub.cancel();
-        localSub.cancel();
-      };
-      return controller.stream;
-    });
+        final localSub = _localFavCtrl.stream.listen((_) => emitMerged());
+        emitMerged();
+
+        controller.onCancel = () async {
+          await cloudSub.cancel();
+          await localSub.cancel();
+        };
+      }),
+    );
   }
 
   @override
@@ -530,10 +565,6 @@ class FirestoreHotelRepository implements HotelRepository {
   Hotel _hotelFromDoc(QueryDocumentSnapshot<Map<String, dynamic>> document) {
     final data = document.data();
     final cached = _sessionHotelExtras[document.id];
-    final cloudImages = [
-      if (data['imageUrls'] case final Iterable<dynamic> list)
-        ...list.whereType<String>(),
-    ];
     return Hotel(
       id: document.id,
       ownerId: data['ownerId'] as String?,
@@ -566,9 +597,12 @@ class FirestoreHotelRepository implements HotelRepository {
         else
           ...const ['wifi', 'ac'],
       ],
-      imageUrls: cloudImages.isNotEmpty
-          ? cloudImages
-          : (cached?.imageUrls ?? const []),
+      imageUrls: [
+        if (data['imageUrls'] case final Iterable<dynamic> list)
+          ...list.whereType<String>()
+        else if (cached != null)
+          ...cached.imageUrls,
+      ],
       rating: (data['rating'] as num?)?.toDouble() ?? 4.85,
       reviewCount: (data['reviewCount'] as num?)?.toInt() ?? 12,
     );
@@ -582,6 +616,14 @@ class FirestoreHotelRepository implements HotelRepository {
     return {
       'ownerId': ownerId,
       'hostName': hostLabel,
+      ..._editableHotelFields(hotel),
+      'rating': hotel.rating,
+      'reviewCount': hotel.reviewCount,
+    };
+  }
+
+  Map<String, dynamic> _editableHotelFields(Hotel hotel) {
+    return {
       'name': hotel.name,
       'location': hotel.location,
       'description': hotel.description,
@@ -595,8 +637,6 @@ class FirestoreHotelRepository implements HotelRepository {
       'unitsAvailable': hotel.unitsAvailable < 1 ? 1 : hotel.unitsAvailable,
       'amenities': hotel.amenities,
       'imageUrls': hotel.imageUrls,
-      'rating': hotel.rating,
-      'reviewCount': hotel.reviewCount,
     };
   }
 
@@ -637,12 +677,8 @@ class FirestoreHotelRepository implements HotelRepository {
   Future<void> updateHotel(Hotel hotel) async {
     final id = hotel.id;
     if (id == null) throw ArgumentError('Expected a saved hotel');
-    _sessionHotelExtras[id] = hotel;
-    try {
-      await _hotels.doc(id).update(_hotelToMap(hotel, ownerId: _userId));
-    } on FirebaseException catch (e) {
-      if (e.code != 'permission-denied') rethrow;
-    }
+    await _hotels.doc(id).update(_editableHotelFields(hotel));
+    _sessionHotelExtras.remove(id);
   }
 
   @override
@@ -653,27 +689,86 @@ class FirestoreHotelRepository implements HotelRepository {
   @override
   Stream<Set<int>> watchUnavailableDays(Hotel hotel) {
     final hotelId = hotel.id;
-    if (hotelId == null) return Stream<Set<int>>.value(const <int>{});
-    final capacity = hotel.unitsAvailable < 1 ? 1 : hotel.unitsAvailable;
+    if (hotelId == null) {
+      return Stream<Set<int>>.error(StateError('Expected a saved hotel'));
+    }
+    final hotelRef = _hotels.doc(hotelId);
+    return Stream.multi((controller) {
+      int? capacity;
+      Map<int, int>? bookedByDay;
 
-    return _hotels
-        .doc(hotelId)
-        .collection('reservedNights')
-        .snapshots()
-        .map((snapshot) {
-          final fullDays = <int>{};
-          for (final doc in snapshot.docs) {
-            final data = doc.data();
-            final day = (data['day'] as num?)?.toInt() ?? int.tryParse(doc.id);
-            final booked = (data['bookedUnits'] as num?)?.toInt() ?? 1;
-            if (day != null && booked >= capacity) {
-              fullDays.add(day);
+      void emitAvailability() {
+        final units = capacity;
+        final booked = bookedByDay;
+        if (units != null && booked != null) {
+          controller.add({
+            for (final entry in booked.entries)
+              if (entry.value >= units) entry.key,
+          });
+        }
+      }
+
+      final hotelSubscription = hotelRef
+          .snapshots(includeMetadataChanges: true)
+          .listen((snapshot) {
+            if (snapshot.metadata.isFromCache) {
+              if (capacity != null) {
+                capacity = null;
+                controller.addError(StateError('Hotel availability is offline'));
+              }
+              return;
             }
-          }
-          return fullDays;
-        })
-        .handleError((_) {});
+            final data = snapshot.data();
+            if (data == null) {
+              capacity = null;
+              controller.addError(const StayUnavailable());
+              return;
+            }
+            capacity = _availableUnits(data);
+            emitAvailability();
+          }, onError: (Object error, StackTrace stackTrace) {
+            capacity = null;
+            controller.addError(error, stackTrace);
+          });
+      final nightsSubscription = hotelRef
+          .collection('reservedNights')
+          .snapshots(includeMetadataChanges: true)
+          .listen((snapshot) {
+            if (snapshot.metadata.isFromCache) {
+              if (bookedByDay != null) {
+                bookedByDay = null;
+                controller.addError(StateError('Night availability is offline'));
+              }
+              return;
+            }
+            final booked = <int, int>{};
+            for (final doc in snapshot.docs) {
+              final data = doc.data();
+              final day = (data['day'] as num?)?.toInt() ?? int.tryParse(doc.id);
+              if (day != null) booked[day] = _bookedUnits(data);
+            }
+            bookedByDay = booked;
+            emitAvailability();
+          }, onError: (Object error, StackTrace stackTrace) {
+            bookedByDay = null;
+            controller.addError(error, stackTrace);
+          });
+      controller.onCancel = () async {
+        await Future.wait([
+          hotelSubscription.cancel(),
+          nightsSubscription.cancel(),
+        ]);
+      };
+    });
   }
+
+  int _availableUnits(Map<String, dynamic> hotel) {
+    final units = (hotel['unitsAvailable'] as num?)?.toInt() ?? 1;
+    return units < 1 ? 1 : units;
+  }
+
+  int _bookedUnits(Map<String, dynamic>? night) =>
+      night == null ? 0 : (night['bookedUnits'] as num?)?.toInt() ?? 1;
 
   HotelBooking _bookingFromDoc(
     String id,
@@ -702,6 +797,7 @@ class FirestoreHotelRepository implements HotelRepository {
       cleaningFee: (data['cleaningFee'] as num?)?.toInt() ?? 0,
       serviceFee: (data['serviceFee'] as num?)?.toInt() ?? 0,
       status: (data['status'] as String?) ?? 'confirmed',
+      paymentProvider: data['paymentProvider'] as String?,
     );
   }
 
@@ -729,41 +825,41 @@ class FirestoreHotelRepository implements HotelRepository {
 
   @override
   Stream<List<HotelBooking>> watchGuestBookings() {
-    return FirebaseAuth.instance.authStateChanges().asyncExpand((user) {
-      if (user == null) return Stream<List<HotelBooking>>.value(const []);
-      final controller = StreamController<List<HotelBooking>>();
-      List<HotelBooking> cloudTrips = const <HotelBooking>[];
+    return _watchForUser<List<HotelBooking>>(
+      fallback: const <HotelBooking>[],
+      connect: (user) => Stream<List<HotelBooking>>.multi((controller) {
+        List<HotelBooking> cloudTrips = const <HotelBooking>[];
 
-      void emitMerged() {
-        if (controller.isClosed) return;
-        final byId = <String, HotelBooking>{
-          for (final t in _sessionTrips[user.uid] ?? const <HotelBooking>[])
-            t.id: t,
-          for (final t in cloudTrips) t.id: t,
+        void emitMerged() {
+          if (controller.isClosed) return;
+          final byId = <String, HotelBooking>{
+            for (final t in _sessionTrips[user.uid] ?? const <HotelBooking>[])
+              t.id: t,
+            for (final t in cloudTrips) t.id: t,
+          };
+          final list = byId.values.toList()
+            ..sort((a, b) => b.startDay.compareTo(a.startDay));
+          controller.add(list);
+        }
+
+        final cloudSub = _profileFor(user.uid).collection('trips').snapshots().listen(
+          (snap) {
+            cloudTrips = [
+              for (final doc in snap.docs) _bookingFromDoc(doc.id, doc.data()),
+            ];
+            emitMerged();
+          },
+          onError: controller.addError,
+        );
+        final localSub = _localTripsCtrl.stream.listen((_) => emitMerged());
+        emitMerged();
+
+        controller.onCancel = () async {
+          await cloudSub.cancel();
+          await localSub.cancel();
         };
-        final list = byId.values.toList()
-          ..sort((a, b) => b.startDay.compareTo(a.startDay));
-        controller.add(list);
-      }
-
-      final cloudSub = _profileFor(user.uid).collection('trips').snapshots().listen(
-        (snap) {
-          cloudTrips = [
-            for (final doc in snap.docs) _bookingFromDoc(doc.id, doc.data()),
-          ];
-          emitMerged();
-        },
-        onError: controller.addError,
-      );
-      final localSub = _localTripsCtrl.stream.listen((_) => emitMerged());
-      emitMerged();
-
-      controller.onCancel = () {
-        cloudSub.cancel();
-        localSub.cancel();
-      };
-      return controller.stream;
-    });
+      }),
+    );
   }
 
   @override
@@ -779,13 +875,13 @@ class FirestoreHotelRepository implements HotelRepository {
       throw StateError('Booking requires a signed-in guest and a saved hotel');
     }
 
-    final capacity = hotel.unitsAvailable < 1 ? 1 : hotel.unitsAvailable;
     final subtotal = dates.nightCount * hotel.nightlyRate;
     final serviceFee = (subtotal * 0.08).round();
     final totalCost = subtotal + hotel.cleaningFee + serviceFee;
 
     final hotelRef = _hotels.doc(hotelId);
     final bookingRef = hotelRef.collection('bookings').doc();
+    final rootBookingRef = _rootBookings.doc(bookingRef.id);
     final profile = _profileFor(user.uid);
     final guestTripRef = profile.collection('trips').doc(bookingRef.id);
     final nights = [
@@ -799,6 +895,7 @@ class FirestoreHotelRepository implements HotelRepository {
 
     final payload = <String, dynamic>{
       'guestId': user.uid,
+      if (hotel.ownerId != null) 'ownerId': hotel.ownerId,
       'guestName': guestLabel,
       'guestsCount': guests,
       'hotelId': hotelId,
@@ -849,34 +946,42 @@ class FirestoreHotelRepository implements HotelRepository {
       };
     }
 
+    Future<List<int>> readNightCounts(Transaction transaction) async {
+      final currentHotel = (await transaction.get(hotelRef)).data();
+      if (currentHotel == null) throw const StayUnavailable();
+      final capacity = _availableUnits(currentHotel);
+      final counts = <int>[];
+      for (final night in nights) {
+        final count = _bookedUnits((await transaction.get(night)).data());
+        if (count >= capacity) throw const StayUnavailable();
+        counts.add(count);
+      }
+      return counts;
+    }
+
+    void reserveNights(Transaction transaction, List<int> nightCounts) {
+      for (var index = 0; index < nights.length; index++) {
+        transaction.set(nights[index], {
+          'bookingId': bookingRef.id,
+          'day': dates.startDay + index,
+          'bookedUnits': nightCounts[index] + 1,
+        });
+      }
+    }
+
     try {
       await FirebaseFirestore.instance.runTransaction<void>((
         transaction,
       ) async {
+        final nightCounts = await readNightCounts(transaction);
         final wallet = await chargeFields(transaction);
-        final nightCounts = <int>[];
-        for (final night in nights) {
-          final snap = await transaction.get(night);
-          final currentBooked = snap.exists
-              ? ((snap.data()?['bookedUnits'] as num?)?.toInt() ?? 1)
-              : 0;
-          if (currentBooked >= capacity) {
-            throw const StayUnavailable();
-          }
-          nightCounts.add(currentBooked);
-        }
 
         transaction.set(bookingRef, payload);
+        transaction.set(rootBookingRef, payload);
         transaction.set(guestTripRef, payload);
         transaction.set(profile, wallet, SetOptions(merge: true));
 
-        for (var index = 0; index < nights.length; index++) {
-          transaction.set(nights[index], {
-            'bookingId': bookingRef.id,
-            'day': dates.startDay + index,
-            'bookedUnits': nightCounts[index] + 1,
-          });
-        }
+        reserveNights(transaction, nightCounts);
       });
     } on FirebaseException catch (e) {
       if (e.code != 'permission-denied') rethrow;
@@ -884,12 +989,8 @@ class FirestoreHotelRepository implements HotelRepository {
       await FirebaseFirestore.instance.runTransaction<void>((
         transaction,
       ) async {
+        final nightCounts = await readNightCounts(transaction);
         final wallet = await chargeFields(transaction);
-        for (final night in nights) {
-          if ((await transaction.get(night)).exists) {
-            throw const StayUnavailable();
-          }
-        }
         transaction.set(bookingRef, {
           'guestId': user.uid,
           'startDay': dates.startDay,
@@ -899,12 +1000,7 @@ class FirestoreHotelRepository implements HotelRepository {
         });
         transaction.set(guestTripRef, payload);
         transaction.set(profile, wallet, SetOptions(merge: true));
-        for (var index = 0; index < nights.length; index++) {
-          transaction.set(nights[index], {
-            'bookingId': bookingRef.id,
-            'day': dates.startDay + index,
-          });
-        }
+        reserveNights(transaction, nightCounts);
       });
     }
 
@@ -939,6 +1035,7 @@ class FirestoreHotelRepository implements HotelRepository {
 
     final hotelRef = _hotels.doc(booking.hotelId);
     final bookingRef = hotelRef.collection('bookings').doc(booking.id);
+    final rootBookingRef = _rootBookings.doc(booking.id);
     final guestTripRef = _profileFor(user.uid)
         .collection('trips')
         .doc(booking.id);
@@ -947,31 +1044,42 @@ class FirestoreHotelRepository implements HotelRepository {
         hotelRef.collection('reservedNights').doc(day.toString()),
     ];
 
-    try {
-      await FirebaseFirestore.instance.runTransaction<void>((
-        transaction,
-      ) async {
-        final snapshots = [
-          for (final night in nights) await transaction.get(night),
-        ];
+    final cancelled = await FirebaseFirestore.instance.runTransaction<bool>((
+      transaction,
+    ) async {
+      final savedBooking = (await transaction.get(bookingRef)).data();
+      if (savedBooking == null ||
+          savedBooking['guestId'] != user.uid ||
+          savedBooking['startDay'] != booking.startDay ||
+          savedBooking['endDay'] != booking.endDay) {
+        throw StateError('Booking no longer matches this stay');
+      }
+      if (savedBooking['status'] == 'cancelled') return false;
+      if (savedBooking['paymentProvider'] == 'stripe') {
+        throw StateError('Stripe bookings require the Stripe refund workflow');
+      }
+      final snapshots = [
+        for (final night in nights) await transaction.get(night),
+      ];
+      transaction.update(bookingRef, {'status': 'cancelled'});
+      transaction.update(guestTripRef, {'status': 'cancelled'});
+      if (savedBooking['hotelId'] == booking.hotelId) {
+        transaction.update(rootBookingRef, {'status': 'cancelled'});
+      }
 
-        transaction.update(bookingRef, {'status': 'cancelled'});
-        transaction.update(guestTripRef, {'status': 'cancelled'});
-
-        for (var i = 0; i < nights.length; i++) {
-          final snap = snapshots[i];
-          if (!snap.exists) continue;
-          final current = (snap.data()?['bookedUnits'] as num?)?.toInt() ?? 1;
-          if (current <= 1) {
-            transaction.delete(nights[i]);
-          } else {
-            transaction.update(nights[i], {'bookedUnits': current - 1});
-          }
+      for (var i = 0; i < nights.length; i++) {
+        final snap = snapshots[i];
+        if (!snap.exists) continue;
+        final current = _bookedUnits(snap.data());
+        if (current <= 1) {
+          transaction.delete(nights[i]);
+        } else {
+          transaction.update(nights[i], {'bookedUnits': current - 1});
         }
-      });
-    } on FirebaseException catch (e) {
-      if (e.code != 'permission-denied') rethrow;
-    }
+      }
+      return true;
+    });
+    if (!cancelled) return;
 
     final sessionTrips = _sessionTrips[user.uid] ?? [];
     for (var i = 0; i < sessionTrips.length; i++) {

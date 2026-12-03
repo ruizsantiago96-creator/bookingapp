@@ -7,11 +7,7 @@ import '../widgets/listing_card.dart';
 import 'add_hotel.dart';
 
 class OwnerHotels extends StatefulWidget {
-  const OwnerHotels({
-    super.key,
-    required this.repository,
-    this.onAddHotel,
-  });
+  const OwnerHotels({super.key, required this.repository, this.onAddHotel});
 
   final HotelRepository repository;
   final VoidCallback? onAddHotel;
@@ -31,9 +27,8 @@ class _OwnerHotelsState extends State<OwnerHotels> {
       ),
     );
     if (!mounted || saved != true) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Anuncio actualizado.')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Anuncio actualizado.')));
   }
 
   Future<void> _deleteHotel(Hotel hotel) async {
@@ -188,8 +183,15 @@ class _OwnerHotelsState extends State<OwnerHotels> {
                             ],
                           ),
                           const Divider(height: 22),
-                          Row(
+                          Wrap(
+                            spacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
+                              FilledButton.tonalIcon(
+                                onPressed: () => _editHotel(hotel),
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                                label: const Text('Editar anuncio'),
+                              ),
                               TextButton.icon(
                                 onPressed: () => Navigator.of(context).push(
                                   MaterialPageRoute<void>(
@@ -197,6 +199,8 @@ class _OwnerHotelsState extends State<OwnerHotels> {
                                       hotel: hotel,
                                       bookings: widget.repository
                                           .watchHotelBookings(hotel),
+                                      unavailableDays: widget.repository
+                                          .watchUnavailableDays(hotel),
                                     ),
                                   ),
                                 ),
@@ -205,12 +209,6 @@ class _OwnerHotelsState extends State<OwnerHotels> {
                                   size: 18,
                                 ),
                                 label: const Text('Ver reservas'),
-                              ),
-                              const Spacer(),
-                              IconButton(
-                                tooltip: 'Editar',
-                                onPressed: () => _editHotel(hotel),
-                                icon: const Icon(Icons.edit_outlined),
                               ),
                               IconButton(
                                 tooltip: 'Eliminar',
@@ -251,9 +249,8 @@ class OwnerAllBookingsPage extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 'Reservas recibidas',
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+                style: Theme.of(context).textTheme.headlineMedium
+                    ?.copyWith(fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 4),
               const Text(
@@ -282,6 +279,9 @@ class OwnerAllBookingsPage extends StatelessWidget {
                           builder: (_) => HotelBookingsScreen(
                             hotel: hotel,
                             bookings: repository.watchHotelBookings(hotel),
+                            unavailableDays: repository.watchUnavailableDays(
+                              hotel,
+                            ),
                           ),
                         ),
                       ),
@@ -302,95 +302,168 @@ class HotelBookingsScreen extends StatelessWidget {
     super.key,
     required this.hotel,
     required this.bookings,
+    required this.unavailableDays,
   });
 
   final Hotel hotel;
   final Stream<List<HotelBooking>> bookings;
+  final Stream<Set<int>> unavailableDays;
 
   @override
   Widget build(BuildContext context) {
     final format = MaterialLocalizations.of(context).formatCompactDate;
     return Scaffold(
       appBar: AppBar(title: Text('Reservas de ${hotel.name}')),
-      body: StreamBuilder<List<HotelBooking>>(
-        stream: bookings,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const Center(
-              child: Text('No se pudieron cargar las reservas.'),
-            );
-          }
-          final reservations = snapshot.data;
-          if (reservations == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (reservations.isEmpty) {
-            return const Center(
-              child: Text('Este alojamiento aún no tiene reservas.'),
-            );
-          }
-          return ListView.separated(
-            padding: const EdgeInsets.all(20),
-            itemCount: reservations.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final booking = reservations[index];
-              return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Folio: ${booking.id}',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
+      body: Column(
+        children: [
+          _ListingAvailability(unavailableDays: unavailableDays),
+          Expanded(
+            child: StreamBuilder<List<HotelBooking>>(
+              stream: bookings,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const Center(
+                    child: Text('No se pudieron cargar las reservas.'),
+                  );
+                }
+                final reservations = snapshot.data;
+                if (reservations == null) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (reservations.isEmpty) {
+                  return const Center(
+                    child: Text('Este alojamiento aún no tiene reservas.'),
+                  );
+                }
+                return ListView.separated(
+                  padding: const EdgeInsets.all(20),
+                  itemCount: reservations.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) {
+                    final booking = reservations[index];
+                    return Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Folio: ${booking.id}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: booking.isCancelled
+                                        ? Colors.grey.shade200
+                                        : Colors.green.shade50,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    booking.isCancelled
+                                        ? 'Cancelada'
+                                        : 'Confirmada',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: booking.isCancelled
+                                          ? AppTheme.neutralGray
+                                          : Colors.green.shade800,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            decoration: BoxDecoration(
-                              color: booking.isCancelled
-                                  ? Colors.grey.shade200
-                                  : Colors.green.shade50,
-                              borderRadius: BorderRadius.circular(8),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Huésped: ${booking.guestName} (${booking.guestsCount} ${booking.guestsCount == 1 ? 'persona' : 'personas'})',
                             ),
-                            child: Text(
-                              booking.isCancelled ? 'Cancelada' : 'Confirmada',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: booking.isCancelled
-                                    ? AppTheme.neutralGray
-                                    : Colors.green.shade800,
+                            Text(
+                              'Llegada: ${format(booking.checkIn)} · Salida: ${format(booking.checkOut)}',
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Total: ${booking.total} MXN',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Huésped: ${booking.guestName} (${booking.guestsCount} ${booking.guestsCount == 1 ? 'persona' : 'personas'})',
-                      ),
-                      Text(
-                        'Llegada: ${format(booking.checkIn)} · Salida: ${format(booking.checkOut)}',
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Total: ${booking.total} MXN',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          );
-        },
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ListingAvailability extends StatefulWidget {
+  const _ListingAvailability({required this.unavailableDays});
+
+  final Stream<Set<int>> unavailableDays;
+
+  @override
+  State<_ListingAvailability> createState() => _ListingAvailabilityState();
+}
+
+class _ListingAvailabilityState extends State<_ListingAvailability> {
+  DateTime _day = DateUtils.dateOnly(DateTime.now());
+
+  Future<void> _chooseNight() async {
+    final now = DateTime.now();
+    final today = DateUtils.dateOnly(now);
+    final day = await showDatePicker(
+      context: context,
+      initialDate: _day.isBefore(today) ? today : _day,
+      firstDate: today,
+      lastDate: DateTime(now.year, now.month, now.day + 365),
+      helpText: 'Consultar disponibilidad',
+    );
+    if (mounted && day != null) setState(() => _day = day);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final format = MaterialLocalizations.of(context).formatCompactDate;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      child: Card(
+        child: StreamBuilder<Set<int>>(
+          stream: widget.unavailableDays,
+          builder: (context, snapshot) {
+            final days = snapshot.data;
+            final label = snapshot.hasError
+                ? 'No se pudo comprobar la disponibilidad.'
+                : days == null
+                ? 'Comprobando disponibilidad…'
+                : days.contains(StayDates.calendarDay(_day))
+                ? 'Sin disponibilidad'
+                : 'Disponible';
+            return ListTile(
+              leading: const Icon(Icons.event_available_outlined),
+              title: Text('Noche del ${format(_day)}'),
+              subtitle: Semantics(liveRegion: true, child: Text(label)),
+              trailing: TextButton(
+                onPressed: _chooseNight,
+                child: const Text('Cambiar fecha'),
+              ),
+            );
+          },
+        ),
       ),
     );
   }

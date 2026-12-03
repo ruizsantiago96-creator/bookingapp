@@ -1,7 +1,11 @@
+import 'dart:async';
+
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import '../hotels/hotel.dart';
 import '../hotels/hotel_repository.dart';
+import '../services/stripe_booking_sandbox.dart';
 import '../theme/app_theme.dart';
 import '../wallet/wallet_models.dart';
 import 'wallet_page.dart';
@@ -35,12 +39,20 @@ class _BookStayState extends State<BookStay> {
   String? _notice;
   String? _confirmation;
   bool _saving = false;
+  String? _stripeAttemptId;
+  Uri? _stripeCheckoutUrl;
+  int? _stripeAmount;
+  StreamSubscription<String?>? _stripeUpdates;
+
+  bool get _editingLocked => _saving || _stripeAttemptId != null;
 
   @override
   void initState() {
     super.initState();
     _unavailableStream = widget.repository.watchUnavailableDays(widget.hotel);
-    _walletStream = widget.repository.watchWallet();
+    _walletStream = StripeBookingSandbox.enabled
+        ? Stream.value(const WalletState())
+        : widget.repository.watchWallet();
     final initial = widget.initialRange;
     if (initial != null &&
         !initial.start.isBefore(DateUtils.dateOnly(DateTime.now()))) {
@@ -49,11 +61,125 @@ class _BookStayState extends State<BookStay> {
     }
   }
 
+  @override
+  void dispose() {
+    unawaited(_stripeUpdates?.cancel());
+    super.dispose();
+  }
+
+  void _applyStripeStatus(String? status, String checkoutId) {
+    if (!mounted) return;
+    switch (status) {
+      case 'confirmed':
+        setState(() => _confirmation = checkoutId);
+      case 'expired':
+      case 'failed':
+        setState(() {
+          _stripeAttemptId = null;
+          _stripeCheckoutUrl = null;
+          _stripeAmount = null;
+          _notice = status == 'expired'
+              ? 'El pago expiró. Puedes iniciar otro.'
+              : 'El pago de prueba no se completó.';
+        });
+    }
+  }
+
+  Future<void> _startStripeCheckout() async {
+    final dates = _dates;
+    final hotelId = widget.hotel.id;
+    if (_saving || dates == null || hotelId == null) return;
+    setState(() {
+      _saving = true;
+      _notice = null;
+      _stripeAttemptId ??= StripeBookingSandbox.newAttemptId();
+    });
+    try {
+      final checkout = await StripeBookingSandbox.create(
+        attemptId: _stripeAttemptId!,
+        hotelId: hotelId,
+        dates: dates,
+        guests: _guests,
+      );
+      if (!mounted) return;
+      await _stripeUpdates?.cancel();
+      if (!mounted) return;
+      if (checkout.status != 'pending_payment') {
+        _applyStripeStatus(checkout.status, checkout.id);
+        return;
+      }
+      setState(() {
+        _stripeCheckoutUrl = checkout.url;
+        _stripeAmount = checkout.amount;
+        if (checkout.url == null) {
+          _notice = 'Estamos esperando que Stripe confirme el estado del pago.';
+        }
+      });
+      await _stripeUpdates?.cancel();
+      if (!mounted) return;
+      _stripeUpdates = StripeBookingSandbox.watchStatus(checkout.id).listen(
+        (status) => _applyStripeStatus(status, checkout.id),
+        onError: (Object error) {
+          if (mounted) {
+            setState(
+              () => _notice = 'No se pudo verificar el estado del pago.',
+            );
+          }
+        },
+      );
+    } on StripeCheckoutException catch (error) {
+      if (mounted) {
+        setState(() {
+          _stripeAttemptId = null;
+          _notice = error.message;
+        });
+      }
+    } on FirebaseFunctionsException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        if (error.code != 'unavailable' &&
+            error.code != 'unknown' &&
+            error.code != 'internal' &&
+            error.code != 'deadline-exceeded') {
+          _stripeAttemptId = null;
+        }
+        _notice = error.message ?? 'No se pudo preparar el pago de prueba.';
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _notice = 'No se pudo preparar el pago de prueba.');
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _openStripeCheckout(Uri url) async {
+    if (!await StripeBookingSandbox.openCheckout(url) && mounted) {
+      setState(() => _notice = 'No se pudo abrir Stripe Checkout.');
+    }
+  }
+
   bool _rangeHasSoldOutNight(StayDates dates, Set<int> soldOut) {
     for (var day = dates.startDay; day < dates.endDay; day++) {
       if (soldOut.contains(day)) return true;
     }
     return false;
+  }
+
+  bool _selectableDay(DateTime day, DateTime? start, DateTime? end) {
+    final selectedDay = StayDates.calendarDay(day);
+    if (start == null ||
+        !day.isAfter(start) ||
+        (end != null && !DateUtils.isSameDay(day, end))) {
+      return !_unavailableDays.contains(selectedDay);
+    }
+    final startDay = StayDates.calendarDay(start);
+    if (selectedDay - startDay > StayDates.maxNights) return false;
+    for (var night = startDay; night < selectedDay; night++) {
+      if (_unavailableDays.contains(night)) return false;
+    }
+    return true;
   }
 
   Future<void> _openWalletModal() async {
@@ -73,26 +199,21 @@ class _BookStayState extends State<BookStay> {
   Future<void> _chooseDates() async {
     final now = DateTime.now();
     final today = DateUtils.dateOnly(now);
+    final lastDate = DateTime(now.year, now.month, now.day + 365);
+    final currentRange = _range;
+    final currentDates = _dates;
+    final canRestoreRange =
+        currentRange != null &&
+        currentDates != null &&
+        !currentRange.start.isBefore(today) &&
+        !currentRange.end.isAfter(lastDate) &&
+        !_rangeHasSoldOutNight(currentDates, _unavailableDays);
     final range = await showDateRangePicker(
       context: context,
       firstDate: today,
-      lastDate: DateTime(now.year, now.month, now.day + 365),
-      initialDateRange:
-          _range?.start.isBefore(today) == true ||
-              _unavailableDays.contains(
-                StayDates.calendarDay(_range?.start ?? today),
-              )
-          ? null
-          : _range,
-      selectableDayPredicate: (day, selectedStart, selectedEnd) {
-        final calendarDay = StayDates.calendarDay(day);
-        if (selectedStart != null &&
-            selectedEnd == null &&
-            day.isAfter(selectedStart)) {
-          return true;
-        }
-        return !_unavailableDays.contains(calendarDay);
-      },
+      lastDate: lastDate,
+      initialDateRange: canRestoreRange ? currentRange : null,
+      selectableDayPredicate: _selectableDay,
       helpText: 'Selecciona tus fechas de llegada y salida',
       saveText: 'Elegir fechas',
       confirmText: 'Elegir fechas',
@@ -197,6 +318,21 @@ class _BookStayState extends State<BookStay> {
               stream: _unavailableStream,
               builder: (context, snap) {
                 _unavailableDays = snap.data ?? const <int>{};
+                final availabilityReady = snap.hasData && !snap.hasError;
+                final occupied =
+                    dates != null &&
+                    _rangeHasSoldOutNight(dates, _unavailableDays);
+                final availabilityLabel = _stripeAttemptId != null
+                    ? 'Esperando la confirmación de Stripe.'
+                    : snap.hasError
+                    ? 'No se pudo comprobar la disponibilidad.'
+                    : !availabilityReady
+                    ? 'Comprobando disponibilidad…'
+                    : dates == null
+                    ? null
+                    : occupied
+                    ? 'Hay noches ocupadas. Elige otras fechas.'
+                    : 'Disponible en las fechas seleccionadas.';
                 return ListView(
                   padding: const EdgeInsets.all(20),
                   children: [
@@ -316,11 +452,28 @@ class _BookStayState extends State<BookStay> {
                             ),
                           ),
                           OutlinedButton(
-                            onPressed: _saving ? null : _chooseDates,
+                            onPressed: _editingLocked || !availabilityReady
+                                ? null
+                                : _chooseDates,
                             child: const Text('Elegir fechas'),
                           ),
                         ],
                       ),
+                      if (availabilityLabel != null) ...[
+                        const SizedBox(height: 8),
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            availabilityLabel,
+                            style: TextStyle(
+                              color: snap.hasError || occupied
+                                  ? Theme.of(context).colorScheme.error
+                                  : AppTheme.neutralGray,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 16),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -344,7 +497,7 @@ class _BookStayState extends State<BookStay> {
                           Row(
                             children: [
                               IconButton.outlined(
-                                onPressed: !_saving && _guests > 1
+                                onPressed: !_editingLocked && _guests > 1
                                     ? () => setState(() => _guests--)
                                     : null,
                                 icon: const Icon(Icons.remove, size: 18),
@@ -362,7 +515,8 @@ class _BookStayState extends State<BookStay> {
                                 ),
                               ),
                               IconButton.outlined(
-                                onPressed: !_saving && _guests < maxGuests
+                                onPressed:
+                                    !_editingLocked && _guests < maxGuests
                                     ? () => setState(() => _guests++)
                                     : null,
                                 icon: const Icon(Icons.add, size: 18),
@@ -430,47 +584,57 @@ class _BookStayState extends State<BookStay> {
                       ],
 
                       const Divider(height: 32),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Pagar con',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                            ),
+                      if (StripeBookingSandbox.enabled) ...[
+                        const Text('Stripe Checkout · Pago de prueba'),
+                        if (_stripeAmount case final amount?)
+                          Text(
+                            'Total en Stripe: ${(amount / 100).toStringAsFixed(2)} MXN',
                           ),
-                          TextButton.icon(
-                            onPressed: _saving ? null : _openWalletModal,
-                            icon: const Icon(
-                              Icons.account_balance_wallet_outlined,
-                              size: 18,
+                      ] else ...[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Pagar con',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                            label: const Text('Recargar / Tarjetas'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      _PaymentOptionTile(
-                        icon: Icons.account_balance_wallet_rounded,
-                        title: 'Saldo en Billetera',
-                        subtitle: 'Disponible: ${wallet.balance} MXN',
-                        selected: _selectedCardId == null,
-                        onTap: _saving
-                            ? null
-                            : () => setState(() => _selectedCardId = null),
-                      ),
-                      for (final card in wallet.cards) ...[
-                        const SizedBox(height: 8),
+                            TextButton.icon(
+                              onPressed: _saving ? null : _openWalletModal,
+                              icon: const Icon(
+                                Icons.account_balance_wallet_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('Recargar / Tarjetas'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
                         _PaymentOptionTile(
-                          icon: Icons.credit_card_rounded,
-                          title: '${card.brand} •••• ${card.last4}',
-                          subtitle: '${card.holderName} · Vence ${card.expiry}',
-                          selected: _selectedCardId == card.id,
+                          icon: Icons.account_balance_wallet_rounded,
+                          title: 'Saldo en Billetera',
+                          subtitle: 'Disponible: ${wallet.balance} MXN',
+                          selected: _selectedCardId == null,
                           onTap: _saving
                               ? null
-                              : () => setState(() => _selectedCardId = card.id),
+                              : () => setState(() => _selectedCardId = null),
                         ),
+                        for (final card in wallet.cards) ...[
+                          const SizedBox(height: 8),
+                          _PaymentOptionTile(
+                            icon: Icons.credit_card_rounded,
+                            title: '${card.brand} •••• ${card.last4}',
+                            subtitle:
+                                '${card.holderName} · Vence ${card.expiry}',
+                            selected: _selectedCardId == card.id,
+                            onTap: _saving
+                                ? null
+                                : () =>
+                                      setState(() => _selectedCardId = card.id),
+                          ),
+                        ],
                       ],
 
                       if (_notice != null) ...[
@@ -492,14 +656,30 @@ class _BookStayState extends State<BookStay> {
                         ),
                       ],
                       const SizedBox(height: 24),
-                      FilledButton(
-                        onPressed: _saving || dates == null
-                            ? null
-                            : () => _book(wallet),
-                        child: Text(
-                          _saving ? 'Confirmando…' : 'Confirmar reserva',
+                      if (_stripeCheckoutUrl case final url?)
+                        FilledButton(
+                          onPressed: () => _openStripeCheckout(url),
+                          child: const Text('Abrir Stripe Checkout'),
+                        )
+                      else
+                        FilledButton(
+                          onPressed:
+                              _saving ||
+                                  dates == null ||
+                                  !availabilityReady ||
+                                  (occupied && _stripeAttemptId == null)
+                              ? null
+                              : StripeBookingSandbox.enabled
+                              ? _startStripeCheckout
+                              : () => _book(wallet),
+                          child: Text(
+                            _saving
+                                ? 'Confirmando…'
+                                : StripeBookingSandbox.enabled
+                                ? 'Preparar pago de prueba'
+                                : 'Confirmar reserva',
+                          ),
                         ),
-                      ),
                     ],
                   ],
                 );

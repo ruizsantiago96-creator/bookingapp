@@ -4,6 +4,7 @@ import '../auth/auth_service.dart';
 import '../auth/form_validators.dart';
 import '../theme/app_theme.dart';
 import '../hotels/hotel_repository.dart';
+import '../widgets/google_sign_in_button.dart';
 
 class SignUp extends StatefulWidget {
   const SignUp({
@@ -47,18 +48,22 @@ class _SignUpState extends State<SignUp> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _submit({bool withGoogle = false}) async {
+    if (_busy || (!withGoogle && !_formKey.currentState!.validate())) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await _auth.signUp(
-        name: _name.text.trim(),
-        email: _email.text.trim(),
-        password: _password.text,
-      );
+      if (withGoogle) {
+        if (!await _auth.signInWithGoogle()) return;
+      } else {
+        await _auth.signUp(
+          name: _name.text.trim(),
+          email: _email.text.trim(),
+          password: _password.text,
+        );
+      }
       final repo = widget.hotelRepository;
       if (_registerAsOwner && repo != null) {
         await repo.setRole(AccountRole.owner);
@@ -281,9 +286,17 @@ class _SignUpState extends State<SignUp> {
                       ),
                     ),
                   ),
+                  if (FirebaseAuthService.supportsGoogleSignIn) ...[
+                    const SizedBox(height: 12),
+                    Center(
+                      child: GoogleSignInButton(
+                        onPressed: _busy ? null : () => _submit(withGoogle: true),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 18),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    alignment: WrapAlignment.center,
                     children: [
                       const Text(
                         '¿Ya tienes una cuenta? ',

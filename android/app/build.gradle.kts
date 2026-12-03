@@ -47,6 +47,10 @@ kotlin {
     }
 }
 
+dependencies {
+    implementation("com.google.android.recaptcha:recaptcha:18.9.2")
+}
+
 flutter {
     source = "../.."
 }

@@ -33,6 +33,8 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+/functions/node_modules/
+/functions/.secret.local
 
 # Symbolication related
 app.*.symbols
@@ -47,3 +49,6 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Vercel CLI local link
+.vercel

@@ -7,9 +7,11 @@ import 'package:bookingapp/hotels/hotel_repository.dart';
 import 'package:bookingapp/pages/book_stay.dart';
 import 'package:bookingapp/pages/home.dart';
 import 'package:bookingapp/pages/hotel_detail.dart';
+import 'package:bookingapp/pages/owner_hotels.dart';
 import 'package:bookingapp/pages/sign_in.dart';
 import 'package:bookingapp/pages/sign_up.dart';
 import 'package:bookingapp/pages/wallet_page.dart';
+import 'package:bookingapp/services/stripe_booking_sandbox.dart';
 import 'package:bookingapp/theme/app_theme.dart';
 import 'package:bookingapp/wallet/wallet_models.dart';
 import 'package:flutter/material.dart';
@@ -55,6 +57,12 @@ class FakeAuthService implements AuthService {
   }
 
   @override
+  Future<bool> signInWithGoogle() async {
+    await signIn(email: 'google@example.com', password: '');
+    return true;
+  }
+
+  @override
   Future<void> signOut() async {
     _user = null;
     _changes.add(null);
@@ -74,7 +82,10 @@ class FakeHotelRepository implements HotelRepository {
   Set<String> favorites = <String>{};
   List<HotelBooking> guestTrips = <HotelBooking>[];
   Set<int> unavailableDays = <int>{};
+  Stream<Set<int>>? availabilityUpdates;
   Hotel? savedHotel;
+  Hotel? ownedHotel;
+  bool failHotelUpdate = false;
   StayDates? bookedDates;
   int? bookedGuests;
   bool stayUnavailable = false;
@@ -205,7 +216,8 @@ class FakeHotelRepository implements HotelRepository {
   Stream<List<Hotel>> watchHotels() => Stream.value(catalog);
 
   @override
-  Stream<List<Hotel>> watchOwnedHotels() => Stream.value([catalog.first]);
+  Stream<List<Hotel>> watchOwnedHotels() =>
+      Stream.value([ownedHotel ?? catalog.first]);
 
   @override
   Stream<List<HotelBooking>> watchHotelBookings(Hotel hotel) => Stream.value([
@@ -228,7 +240,7 @@ class FakeHotelRepository implements HotelRepository {
 
   @override
   Stream<Set<int>> watchUnavailableDays(Hotel hotel) =>
-      Stream.value(unavailableDays);
+      availabilityUpdates ?? Stream.value(unavailableDays);
 
   @override
   Future<void> addHotel(Hotel hotel) async {
@@ -237,6 +249,7 @@ class FakeHotelRepository implements HotelRepository {
 
   @override
   Future<void> updateHotel(Hotel hotel) async {
+    if (failHotelUpdate) throw StateError('Update rejected');
     savedHotel = hotel;
   }
 
@@ -314,6 +327,88 @@ Widget _wrapApp(AuthService auth, FakeHotelRepository hotels) {
 }
 
 void main() {
+  StripeBookingSandbox.debugEnabledOverride = false;
+  testWidgets('Owners can edit a listing and retry a rejected save', (tester) async {
+    final repository = FakeHotelRepository();
+    const originalPhotos = ['images/home.jpg', ''];
+    repository.ownedHotel = repository.catalog.first.copyWith(
+      imageUrls: originalPhotos,
+      rating: 4.3,
+      reviewCount: 27,
+    );
+    repository.failHotelUpdate = true;
+
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: OwnerHotels(repository: repository))),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Editar anuncio'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Opciones de foto 2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Usar como portada'));
+    await tester.pumpAndSettle();
+
+    final title = find.widgetWithText(
+      TextFormField,
+      'Título del anuncio o nombre del hotel',
+    );
+    final description = find.widgetWithText(TextFormField, 'Descripción');
+    await tester.ensureVisible(title);
+    await tester.enterText(title, 'Centro histórico renovado');
+    await tester.ensureVisible(description);
+    await tester.enterText(description, 'Habitaciones renovadas cerca del centro.');
+    final save = find.text('Guardar cambios');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Editar alojamiento'), findsOneWidget);
+    expect(find.text('No se pudo guardar el alojamiento.'), findsOneWidget);
+    expect(repository.savedHotel, isNull);
+
+    repository.failHotelUpdate = false;
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    final saved = repository.savedHotel!;
+    expect(saved.id, repository.ownedHotel!.id);
+    expect(saved.name, 'Centro histórico renovado');
+    expect(saved.description, 'Habitaciones renovadas cerca del centro.');
+    expect(saved.imageUrls, originalPhotos.reversed);
+    expect(saved.rating, 4.3);
+    expect(saved.reviewCount, 27);
+    expect(find.text('Anuncio actualizado.'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Google sign-in starts without email or password',
+    (tester) async {
+      final auth = FakeAuthService();
+      addTearDown(auth.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(home: SignIn(authService: auth, onShowSignUp: () {})),
+      );
+
+      final button = find.text('Continuar con Google');
+      await tester.scrollUntilVisible(
+        button,
+        120,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ).first,
+      );
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+
+      expect(auth.currentUser?.email, 'google@example.com');
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
+
   testWidgets('Wallet quick top-ups show contrasting labels and apply credit', (
     tester,
   ) async {
@@ -364,6 +459,40 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, 'Asistente de viajes'), findsOneWidget);
     await auth.dispose();
+  });
+
+  testWidgets('Availability disables booking only for occupied nights', (tester) async {
+    final updates = StreamController<Set<int>>();
+    addTearDown(updates.close);
+    final hotels = FakeHotelRepository()..availabilityUpdates = updates.stream;
+    final today = DateUtils.dateOnly(DateTime.now());
+    final checkout = DateTime(today.year, today.month, today.day + 2);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BookStay(
+          hotel: hotels.catalog.first,
+          repository: hotels,
+          initialRange: DateTimeRange(start: today, end: checkout),
+        ),
+      ),
+    );
+    expect(find.text('Comprobando disponibilidad…'), findsOneWidget);
+
+    final confirm = find.widgetWithText(FilledButton, 'Confirmar reserva');
+    updates.add({StayDates.calendarDay(checkout) - 1});
+    await tester.pumpAndSettle();
+    expect(find.text('Hay noches ocupadas. Elige otras fechas.'), findsOneWidget);
+    await tester.scrollUntilVisible(confirm, 200);
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    expect(hotels.bookedDates, isNull);
+
+    updates.add({StayDates.calendarDay(checkout)});
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+
+    updates.addError(StateError('Availability offline'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
   });
 
   testWidgets('Prefilled stay dates require the guest to confirm', (tester) async {
@@ -561,14 +690,12 @@ void main() {
     await tester.enterText(fields.at(3), '0');
 
     final save = find.text('Guardar hotel');
-    await tester.scrollUntilVisible(save, 250);
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(hotels.savedHotel, isNull);
 
-    await tester.scrollUntilVisible(fields.at(3), -250);
+    await tester.ensureVisible(fields.at(3));
     await tester.enterText(fields.at(3), '1850');
-    await tester.scrollUntilVisible(save, 250);
     await tester.tap(save);
     await tester.pumpAndSettle();
 

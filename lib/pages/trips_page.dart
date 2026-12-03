@@ -23,7 +23,7 @@ class TripsPage extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('¿Cancelar esta reserva?'),
         content: Text(
-          'Se liberarán las fechas en ${booking.hotelName.isEmpty ? 'el alojamiento' : booking.hotelName} y se reembolsarán ${booking.total} MXN a tu billetera.',
+          'Se liberarán las fechas en ${booking.hotelName.isEmpty ? 'el alojamiento' : booking.hotelName}.',
         ),
         actions: [
           TextButton(
@@ -44,7 +44,7 @@ class TripsPage extends StatelessWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Reserva cancelada. Reembolso de +${booking.total} MXN enviado a tu billetera.',
+              'Reserva cancelada.',
             ),
           ),
         );
@@ -66,7 +66,9 @@ class TripsPage extends StatelessWidget {
       child: StreamBuilder<List<HotelBooking>>(
         stream: repository.watchGuestBookings(),
         builder: (context, snapshot) {
-          final bookings = snapshot.data ?? const <HotelBooking>[];
+          final bookings = (snapshot.data ?? const <HotelBooking>[])
+              .where((booking) => !booking.isCancelled)
+              .toList(growable: false);
           return ListView(
             padding: const EdgeInsets.all(20),
             children: [
@@ -230,7 +232,8 @@ class TripsPage extends StatelessWidget {
                               ),
                             ],
                           ),
-                          if (!booking.isCancelled) ...[
+                          if (!booking.isCancelled &&
+                              booking.paymentProvider != 'stripe') ...[
                             const SizedBox(height: 12),
                             Align(
                               alignment: Alignment.centerRight,

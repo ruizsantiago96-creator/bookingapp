@@ -7,11 +7,7 @@ import '../utils/local_image_picker.dart';
 import '../widgets/listing_card.dart';
 
 class AddHotel extends StatefulWidget {
-  const AddHotel({
-    super.key,
-    required this.repository,
-    this.existingHotel,
-  });
+  const AddHotel({super.key, required this.repository, this.existingHotel});
 
   final HotelRepository repository;
   final Hotel? existingHotel;
@@ -21,6 +17,7 @@ class AddHotel extends StatefulWidget {
 }
 
 class _AddHotelState extends State<AddHotel> {
+  static const _maxPhotos = 4;
   final _form = GlobalKey<FormState>();
   late final TextEditingController _name;
   late final TextEditingController _location;
@@ -38,6 +35,7 @@ class _AddHotelState extends State<AddHotel> {
   late List<String> _photos;
   bool _saving = false;
   bool _pickingPhotos = false;
+  String? _saveError;
 
   bool get _isEditing => widget.existingHotel != null;
 
@@ -62,7 +60,9 @@ class _AddHotelState extends State<AddHotel> {
     _beds = existing?.beds ?? 2;
     _bathrooms = existing?.bathrooms ?? 1;
     _unitsAvailable = existing?.unitsAvailable ?? 1;
-    _amenities = {...(existing?.amenities ?? const ['wifi', 'ac'])};
+    _amenities = {
+      ...(existing?.amenities ?? const ['wifi', 'ac']),
+    };
     _photos = [...(existing?.imageUrls ?? const <String>[])];
   }
 
@@ -76,11 +76,14 @@ class _AddHotelState extends State<AddHotel> {
     super.dispose();
   }
 
-  Future<void> _pickImages() async {
+  Future<void> _pickImages({int? replaceIndex}) async {
     if (_pickingPhotos || _saving) return;
-    if (_photos.length >= 4) {
+    final limit = replaceIndex == null ? _maxPhotos - _photos.length : 1;
+    if (limit <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Puedes subir hasta 4 fotos por anuncio.')),
+        const SnackBar(
+          content: Text('Puedes subir hasta 4 fotos por anuncio.'),
+        ),
       );
       return;
     }
@@ -88,21 +91,24 @@ class _AddHotelState extends State<AddHotel> {
     setState(() => _pickingPhotos = true);
     try {
       final selected = await pickCompressedImages(
-        allowMultiple: true,
+        allowMultiple: limit > 1,
         maxDimension: 480,
+        limit: limit,
       );
       if (!mounted || selected.isEmpty) return;
       setState(() {
-        for (final img in selected) {
-          if (_photos.length < 4) {
-            _photos.add(img);
-          }
+        if (replaceIndex == null) {
+          _photos.addAll(selected);
+        } else {
+          _photos[replaceIndex] = selected.first;
         }
       });
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No se pudo abrir la imagen seleccionada.')),
+          const SnackBar(
+            content: Text('No se pudo abrir la imagen seleccionada.'),
+          ),
         );
       }
     } finally {
@@ -111,8 +117,20 @@ class _AddHotelState extends State<AddHotel> {
   }
 
   Future<void> _save() async {
-    if (_saving || !_form.currentState!.validate()) return;
-    setState(() => _saving = true);
+    if (_saving || _pickingPhotos) return;
+    FocusScope.of(context).unfocus();
+    final invalidFields = _form.currentState!.validateGranularly();
+    if (invalidFields.isNotEmpty) {
+      await Scrollable.ensureVisible(
+        invalidFields.first.context,
+        duration: const Duration(milliseconds: 220),
+      );
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
 
     final hotel = Hotel(
       id: widget.existingHotel?.id,
@@ -129,12 +147,18 @@ class _AddHotelState extends State<AddHotel> {
       bathrooms: _bathrooms,
       unitsAvailable: _propertyType.isHotelType ? _unitsAvailable : 1,
       amenities: _amenities.toList(),
-      imageUrls: _photos,
+      imageUrls: List.of(_photos),
     );
 
     try {
-      if (_isEditing) {
-        await widget.repository.updateHotel(hotel);
+      if (widget.existingHotel case final existing?) {
+        await widget.repository.updateHotel(
+          hotel.copyWith(
+            hostName: existing.hostName,
+            rating: existing.rating,
+            reviewCount: existing.reviewCount,
+          ),
+        );
       } else {
         await widget.repository.addHotel(hotel);
       }
@@ -142,10 +166,10 @@ class _AddHotelState extends State<AddHotel> {
       Navigator.of(context).pop(true);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No se pudo guardar el alojamiento.')),
-      );
+      setState(() {
+        _saving = false;
+        _saveError = 'No se pudo guardar el alojamiento.';
+      });
     }
   }
 
@@ -209,313 +233,30 @@ class _AddHotelState extends State<AddHotel> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          _isEditing ? 'Editar alojamiento' : 'Publicar alojamiento',
-        ),
+        title: Text(_isEditing ? 'Editar alojamiento' : 'Publicar alojamiento'),
       ),
-      body: Form(
-        key: _form,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 1. Fotos reales subidas desde el dispositivo
-            const Text(
-              'Fotos del alojamiento',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Sube hasta 4 fotos reales desde tu computadora o galería.',
-              style: TextStyle(fontSize: 13.5, color: AppTheme.neutralGray),
-            ),
-            const SizedBox(height: 12),
-            InkWell(
-              onTap: _pickingPhotos || _saving ? null : _pickImages,
-              borderRadius: BorderRadius.circular(16),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 20,
-                ),
-                decoration: BoxDecoration(
-                  color: AppTheme.surfaceSoft,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: AppTheme.borderLight,
-                    width: 1.4,
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (_pickingPhotos)
-                      const SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2.2),
-                      )
-                    else
-                      const Icon(
-                        Icons.add_photo_alternate_outlined,
-                        size: 28,
-                        color: AppTheme.brandWine,
-                      ),
-                    const SizedBox(width: 12),
-                    Text(
-                      _pickingPhotos
-                          ? 'Procesando imagen...'
-                          : 'Subir fotos desde tu dispositivo',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.brandDark,
-                      ),
+            if (_saveError case final error?)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    error,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
                     ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-            if (_photos.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              SizedBox(
-                height: 112,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _photos.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 12),
-                  itemBuilder: (context, index) {
-                    return Stack(
-                      children: [
-                        PropertyPhoto(
-                          imageUrl: _photos[index],
-                          propertyType: _propertyType,
-                          width: 132,
-                          height: 112,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        if (index == 0)
-                          Positioned(
-                            left: 8,
-                            bottom: 8,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.72),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Text(
-                                'Portada',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ),
-                        Positioned(
-                          top: 6,
-                          right: 6,
-                          child: GestureDetector(
-                            onTap: _saving
-                                ? null
-                                : () => setState(() => _photos.removeAt(index)),
-                            child: Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.7),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.close,
-                                size: 15,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ],
-
-            const Divider(height: 36),
-
-            // 2. Tipo de alojamiento con contraste limpio 100% legible
-            const Text(
-              '¿Qué tipo de alojamiento anuncias?',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final type in PropertyType.values)
-                  _SelectableOptionPill(
-                    label: type.label,
-                    icon: type.icon,
-                    selected: _propertyType == type,
-                    onTap: _saving
-                        ? null
-                        : () => setState(() {
-                              _propertyType = type;
-                              if (type.isHotelType && _unitsAvailable < 2) {
-                                _unitsAvailable = 5;
-                              }
-                            }),
-                  ),
-              ],
-            ),
-
-            const SizedBox(height: 24),
-            TextFormField(
-              controller: _name,
-              enabled: !_saving,
-              decoration: const InputDecoration(
-                labelText: 'Título del anuncio o nombre del hotel',
-              ),
-              maxLength: 120,
-              validator: (v) =>
-                  (v ?? '').trim().isEmpty ? 'Completa este campo.' : null,
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _location,
-              enabled: !_saving,
-              decoration: const InputDecoration(
-                labelText: 'Ubicación (Ciudad, Estado)',
-              ),
-              maxLength: 160,
-              validator: (v) =>
-                  (v ?? '').trim().isEmpty ? 'Completa este campo.' : null,
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _description,
-              enabled: !_saving,
-              decoration: const InputDecoration(labelText: 'Descripción'),
-              maxLength: 2000,
-              maxLines: 4,
-              validator: (v) =>
-                  (v ?? '').trim().isEmpty ? 'Completa este campo.' : null,
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _rate,
-              enabled: !_saving,
-              decoration: const InputDecoration(
-                labelText: 'Precio por noche (MXN)',
-              ),
-              keyboardType: TextInputType.number,
-              validator: (value) {
-                final price = int.tryParse((value ?? '').trim(), radix: 10);
-                if (price == null || price < 1 || price > 1000000) {
-                  return 'Ingresa un precio entero entre 1 y 1,000,000.';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _cleaningFee,
-              enabled: !_saving,
-              decoration: const InputDecoration(
-                labelText: 'Tarifa de limpieza opcional (MXN)',
-              ),
-              keyboardType: TextInputType.number,
-            ),
-
-            const Divider(height: 36),
-            Text(
-              isHotel
-                  ? 'Inventario y capacidad del hotel'
-                  : 'Capacidad de la propiedad',
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppTheme.borderLight),
-              ),
-              child: Column(
-                children: [
-                  if (isHotel)
-                    _counterRow(
-                      'Habitaciones disponibles por noche',
-                      _unitsAvailable,
-                      (v) => setState(() => _unitsAvailable = v),
-                      max: 100,
-                    ),
-                  _counterRow(
-                    isHotel ? 'Huéspedes por habitación' : 'Huéspedes máximos',
-                    _maxGuests,
-                    (v) => setState(() => _maxGuests = v),
-                  ),
-                  if (!isHotel)
-                    _counterRow(
-                      'Recámaras',
-                      _bedrooms,
-                      (v) => setState(() => _bedrooms = v),
-                    ),
-                  _counterRow(
-                    'Camas',
-                    _beds,
-                    (v) => setState(() => _beds = v),
-                  ),
-                  _counterRow(
-                    'Baños',
-                    _bathrooms,
-                    (v) => setState(() => _bathrooms = v),
-                  ),
-                ],
-              ),
-            ),
-
-            const Divider(height: 36),
-            const Text(
-              'Amenidades',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Selecciona todo lo que incluye tu estancia.',
-              style: TextStyle(fontSize: 13.5, color: AppTheme.neutralGray),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final item in AvailableAmenities.catalog)
-                  _SelectableOptionPill(
-                    label: item.$2,
-                    icon: item.$3,
-                    selected: _amenities.contains(item.$1),
-                    onTap: _saving
-                        ? null
-                        : () => setState(() {
-                              if (_amenities.contains(item.$1)) {
-                                _amenities.remove(item.$1);
-                              } else {
-                                _amenities.add(item.$1);
-                              }
-                            }),
-                  ),
-              ],
-            ),
-
-            const SizedBox(height: 28),
             FilledButton(
-              onPressed: _saving ? null : _save,
+              onPressed: _saving || _pickingPhotos ? null : _save,
               child: Text(
                 _saving
                     ? 'Guardando…'
@@ -525,9 +266,358 @@ class _AddHotelState extends State<AddHotel> {
           ],
         ),
       ),
+      body: Form(
+        key: _form,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 1. Fotos reales subidas desde el dispositivo
+              const Text(
+                'Fotos del alojamiento',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Sube hasta 4 fotos reales desde tu computadora o galería.',
+                style: TextStyle(fontSize: 13.5, color: AppTheme.neutralGray),
+              ),
+              const SizedBox(height: 12),
+              InkWell(
+                onTap: _pickingPhotos || _saving ? null : _pickImages,
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 20,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceSoft,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppTheme.borderLight, width: 1.4),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (_pickingPhotos)
+                        const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2.2),
+                        )
+                      else
+                        const Icon(
+                          Icons.add_photo_alternate_outlined,
+                          size: 28,
+                          color: AppTheme.brandWine,
+                        ),
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: Text(
+                          _pickingPhotos
+                              ? 'Procesando imagen...'
+                              : 'Subir fotos desde tu dispositivo',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.brandDark,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_photos.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                SizedBox(
+                  height: 112,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _photos.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 12),
+                    itemBuilder: (context, index) {
+                      return Stack(
+                        children: [
+                          PropertyPhoto(
+                            imageUrl: _photos[index],
+                            propertyType: _propertyType,
+                            width: 132,
+                            height: 112,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          if (index == 0)
+                            Positioned(
+                              left: 8,
+                              bottom: 8,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.72),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Text(
+                                  'Portada',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          Positioned(
+                            top: 6,
+                            right: 6,
+                            child: Material(
+                              color: Colors.black.withValues(alpha: 0.7),
+                              shape: const CircleBorder(),
+                              child: PopupMenuButton<_PhotoAction>(
+                                tooltip: 'Opciones de foto ${index + 1}',
+                                enabled: !_saving && !_pickingPhotos,
+                                icon: const Icon(
+                                  Icons.more_horiz,
+                                  color: Colors.white,
+                                ),
+                                onSelected: (action) {
+                                  switch (action) {
+                                    case _PhotoAction.cover:
+                                      setState(
+                                        () => _photos.insert(
+                                          0,
+                                          _photos.removeAt(index),
+                                        ),
+                                      );
+                                    case _PhotoAction.replace:
+                                      _pickImages(replaceIndex: index);
+                                    case _PhotoAction.remove:
+                                      setState(() => _photos.removeAt(index));
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  if (index != 0)
+                                    const PopupMenuItem(
+                                      value: _PhotoAction.cover,
+                                      child: Text('Usar como portada'),
+                                    ),
+                                  const PopupMenuItem(
+                                    value: _PhotoAction.replace,
+                                    child: Text('Reemplazar foto'),
+                                  ),
+                                  const PopupMenuItem(
+                                    value: _PhotoAction.remove,
+                                    child: Text('Quitar foto'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+
+              const Divider(height: 36),
+
+              // 2. Tipo de alojamiento con contraste limpio 100% legible
+              const Text(
+                '¿Qué tipo de alojamiento anuncias?',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (final type in PropertyType.values)
+                    _SelectableOptionPill(
+                      label: type.label,
+                      icon: type.icon,
+                      selected: _propertyType == type,
+                      onTap: _saving
+                          ? null
+                          : () => setState(() {
+                              if (!_isEditing &&
+                                  !_propertyType.isHotelType &&
+                                  type.isHotelType &&
+                                  _unitsAvailable < 2) {
+                                _unitsAvailable = 5;
+                              }
+                              _propertyType = type;
+                            }),
+                    ),
+                ],
+              ),
+
+              const SizedBox(height: 24),
+              TextFormField(
+                controller: _name,
+                enabled: !_saving,
+                decoration: const InputDecoration(
+                  labelText: 'Título del anuncio o nombre del hotel',
+                ),
+                maxLength: 120,
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'Completa este campo.' : null,
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _location,
+                enabled: !_saving,
+                decoration: const InputDecoration(
+                  labelText: 'Ubicación (Ciudad, Estado)',
+                ),
+                maxLength: 160,
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'Completa este campo.' : null,
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _description,
+                enabled: !_saving,
+                decoration: const InputDecoration(labelText: 'Descripción'),
+                maxLength: 2000,
+                maxLines: 4,
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'Completa este campo.' : null,
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _rate,
+                enabled: !_saving,
+                decoration: const InputDecoration(
+                  labelText: 'Precio por noche (MXN)',
+                ),
+                keyboardType: TextInputType.number,
+                validator: (value) {
+                  final price = int.tryParse((value ?? '').trim(), radix: 10);
+                  if (price == null || price < 1 || price > 1000000) {
+                    return 'Ingresa un precio entero entre 1 y 1,000,000.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _cleaningFee,
+                enabled: !_saving,
+                decoration: const InputDecoration(
+                  labelText: 'Tarifa de limpieza opcional (MXN)',
+                ),
+                keyboardType: TextInputType.number,
+                validator: (value) {
+                  final text = (value ?? '').trim();
+                  final fee = int.tryParse(text, radix: 10);
+                  return text.isNotEmpty && (fee == null || fee < 0)
+                      ? 'Ingresa una tarifa entera de 0 o más.'
+                      : null;
+                },
+              ),
+
+              const Divider(height: 36),
+              Text(
+                isHotel
+                    ? 'Inventario y capacidad del hotel'
+                    : 'Capacidad de la propiedad',
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppTheme.borderLight),
+                ),
+                child: Column(
+                  children: [
+                    if (isHotel)
+                      _counterRow(
+                        'Habitaciones disponibles por noche',
+                        _unitsAvailable,
+                        (v) => setState(() => _unitsAvailable = v),
+                        max: 100,
+                      ),
+                    _counterRow(
+                      isHotel
+                          ? 'Huéspedes por habitación'
+                          : 'Huéspedes máximos',
+                      _maxGuests,
+                      (v) => setState(() => _maxGuests = v),
+                    ),
+                    if (!isHotel)
+                      _counterRow(
+                        'Recámaras',
+                        _bedrooms,
+                        (v) => setState(() => _bedrooms = v),
+                      ),
+                    _counterRow(
+                      'Camas',
+                      _beds,
+                      (v) => setState(() => _beds = v),
+                    ),
+                    _counterRow(
+                      'Baños',
+                      _bathrooms,
+                      (v) => setState(() => _bathrooms = v),
+                    ),
+                  ],
+                ),
+              ),
+
+              const Divider(height: 36),
+              const Text(
+                'Amenidades',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Selecciona todo lo que incluye tu estancia.',
+                style: TextStyle(fontSize: 13.5, color: AppTheme.neutralGray),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (final item in AvailableAmenities.catalog)
+                    _SelectableOptionPill(
+                      label: item.$2,
+                      icon: item.$3,
+                      selected: _amenities.contains(item.$1),
+                      onTap: _saving
+                          ? null
+                          : () => setState(() {
+                              if (_amenities.contains(item.$1)) {
+                                _amenities.remove(item.$1);
+                              } else {
+                                _amenities.add(item.$1);
+                              }
+                            }),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
+
+enum _PhotoAction { cover, replace, remove }
 
 class _SelectableOptionPill extends StatelessWidget {
   const _SelectableOptionPill({

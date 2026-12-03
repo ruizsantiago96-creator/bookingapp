@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../auth/auth_service.dart';
 import '../hotels/hotel_repository.dart';
+import '../services/push_notifications.dart';
 import '../theme/app_theme.dart';
 import '../utils/local_image_picker.dart';
 import '../widgets/listing_card.dart';
+import '../widgets/push_notifications_tile.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({
@@ -291,6 +293,10 @@ class _ProfilePageState extends State<ProfilePage> {
 
           const SizedBox(height: 28),
           const Divider(height: 1),
+          if (PushNotifications.supported) ...[
+            PushNotificationsTile(enabled: !widget.signingOut),
+            const Divider(height: 1),
+          ],
           if (widget.onOpenFavorites != null) ...[
             ListTile(
               contentPadding: EdgeInsets.zero,

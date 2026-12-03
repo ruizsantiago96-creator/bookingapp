@@ -12,8 +12,6 @@ import 'owner_hotels.dart';
 import 'profile_page.dart';
 import 'travel_ai_page.dart';
 import 'trips_page.dart';
-import 'wallet_page.dart';
-import '../wallet/wallet_models.dart';
 
 class Home extends StatefulWidget {
   const Home({super.key, this.authService, this.hotelRepository});
@@ -34,8 +32,6 @@ class _HomeState extends State<Home> {
   late final Stream<Set<String>> _exploreFavorites;
   late final Stream<String?> _ownerProfilePhoto;
   late final Stream<String?> _guestProfilePhoto;
-  late final Stream<WalletState> _guestWallet;
-  late final Stream<WalletState> _ownerWallet;
   final TextEditingController _searchController = TextEditingController();
 
   int _guestTab = 0;
@@ -68,8 +64,6 @@ class _HomeState extends State<Home> {
     _exploreFavorites = _hotels.watchFavoriteIds();
     _ownerProfilePhoto = _hotels.watchProfilePhoto();
     _guestProfilePhoto = _hotels.watchProfilePhoto();
-    _guestWallet = _hotels.watchWallet();
-    _ownerWallet = _hotels.watchWallet();
   }
 
   @override
@@ -856,14 +850,6 @@ class _HomeState extends State<Home> {
                     ),
                     _AnimatedTabPage(
                       active: _ownerTab == 2,
-                      child: WalletPage(
-                        repository: _hotels,
-                        walletStream: _ownerWallet,
-                        isHostMode: true,
-                      ),
-                    ),
-                    _AnimatedTabPage(
-                      active: _ownerTab == 3,
                       child: ProfilePage(
                         user: user,
                         role: effectiveRole,
@@ -884,7 +870,6 @@ class _HomeState extends State<Home> {
                   items: const [
                     (Icons.maps_home_work_rounded, 'Anuncios'),
                     (Icons.event_note_rounded, 'Reservas'),
-                    (Icons.account_balance_wallet_rounded, 'Billetera'),
                     (Icons.person_rounded, 'Perfil'),
                   ],
                 ),
@@ -909,13 +894,6 @@ class _HomeState extends State<Home> {
                   ),
                   _AnimatedTabPage(
                     active: _guestTab == 2,
-                    child: WalletPage(
-                      repository: _hotels,
-                      walletStream: _guestWallet,
-                    ),
-                  ),
-                  _AnimatedTabPage(
-                    active: _guestTab == 3,
                     child: ProfilePage(
                       user: user,
                       role: effectiveRole,
@@ -937,7 +915,6 @@ class _HomeState extends State<Home> {
                 items: const [
                   (Icons.home_rounded, 'Inicio'),
                   (Icons.shopping_bag_rounded, 'Viajes'),
-                  (Icons.account_balance_wallet_rounded, 'Billetera'),
                   (Icons.person_rounded, 'Perfil'),
                 ],
               ),

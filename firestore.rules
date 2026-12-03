@@ -1,6 +1,33 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function usesStripeSandbox(hotelId) {
+      return get(/databases/$(database)/documents/hotels/$(hotelId))
+        .data.get('stripeSandboxEnabled', false) == true;
+    }
+
+    match /stripeBookingCheckouts/{checkoutId} {
+      allow get: if request.auth != null && resource.data.guestId == request.auth.uid;
+    }
+
+    match /bookingPushDevices/{fid} {
+      function ownsDevice() {
+        return request.auth != null && resource.data.uid == request.auth.uid;
+      }
+
+      function validDevice() {
+        return request.auth != null
+          && fid.matches('^[A-Za-z0-9_-]{22}$')
+          && request.resource.data.keys().hasOnly(['uid', 'updatedAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.updatedAt == request.time;
+      }
+
+      allow create: if validDevice();
+      allow update: if ownsDevice() && validDevice();
+      allow delete: if request.auth != null && (resource == null || ownsDevice());
+    }
+
     match /profiles/{userId} {
       function isProfileOwner() {
         return request.auth != null && request.auth.uid == userId;
@@ -41,7 +68,8 @@ service cloud.firestore {
 
         allow read: if isProfileOwner();
         allow create: if isProfileOwner() && matchesBooking(request.resource.data);
-        allow update, delete: if isProfileOwner();
+        allow update, delete: if isProfileOwner()
+          && resource.data.get('paymentProvider', '') != 'stripe';
       }
     }
 
@@ -50,14 +78,18 @@ service cloud.firestore {
 
       allow create: if request.auth != null
         && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.get('stripeSandboxEnabled', false) == false
         && validHotel(request.resource.data);
 
       allow update: if request.auth != null
         && resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.get('stripeSandboxEnabled', false)
+          == resource.data.get('stripeSandboxEnabled', false)
         && validHotel(request.resource.data);
 
       allow delete: if request.auth != null
+        && resource.data.get('stripeSandboxEnabled', false) == false
         && resource.data.ownerId == request.auth.uid;
 
       match /bookings/{bookingId} {
@@ -66,20 +98,47 @@ service cloud.firestore {
           get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerId == request.auth.uid
         );
         allow create: if request.auth != null
+          && !usesStripeSandbox(hotelId)
+          && request.resource.data.get('paymentProvider', '') != 'stripe'
           && request.resource.data.guestId == request.auth.uid
           && request.resource.data.startDay is int
           && request.resource.data.endDay is int
           && request.resource.data.endDay > request.resource.data.startDay
           && request.resource.data.endDay - request.resource.data.startDay <= 14;
-        allow update: if request.auth != null && (
+        allow update: if request.auth != null
+          && !usesStripeSandbox(hotelId) && (
           resource.data.guestId == request.auth.uid ||
           get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerId == request.auth.uid
         );
       }
 
       match /reservedNights/{nightId} {
-        allow read, create, update, delete: if request.auth != null;
+        allow read: if request.auth != null;
+        allow create, update, delete: if request.auth != null && !usesStripeSandbox(hotelId);
       }
+    }
+
+    match /bookings/{bookingId} {
+      allow read: if request.auth != null && (
+        resource.data.guestId == request.auth.uid ||
+        resource.data.ownerId == request.auth.uid ||
+        get(/databases/$(database)/documents/hotels/$(resource.data.hotelId)).data.ownerId == request.auth.uid
+      );
+      allow create: if request.auth != null
+        && !bookingId.matches('^[a-f0-9]{64}$')
+        && request.resource.data.get('paymentProvider', '') != 'stripe'
+        && !usesStripeSandbox(request.resource.data.hotelId)
+        && request.resource.data.guestId == request.auth.uid
+        && request.resource.data.startDay is int
+        && request.resource.data.endDay is int
+        && request.resource.data.endDay > request.resource.data.startDay
+        && request.resource.data.endDay - request.resource.data.startDay <= 14;
+      allow update: if request.auth != null
+        && !usesStripeSandbox(resource.data.hotelId) && (
+        resource.data.guestId == request.auth.uid ||
+        resource.data.ownerId == request.auth.uid ||
+        get(/databases/$(database)/documents/hotels/$(resource.data.hotelId)).data.ownerId == request.auth.uid
+      );
     }
 
     function validText(value, maxLength) {
