@@ -172,8 +172,24 @@ class _HomeState extends State<Home> {
 
   void _openTravelAssistant() {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => TravelAIPage(repository: _hotels),
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 360),
+        reverseTransitionDuration: const Duration(milliseconds: 300),
+        pageBuilder: (_, _, _) => TravelAIPage(repository: _hotels),
+        transitionsBuilder: (context, animation, _, child) {
+          final progress = animation.drive(
+            CurveTween(curve: Curves.easeInOutCubic),
+          );
+          return FadeTransition(
+            opacity: progress,
+            child: SlideTransition(
+              position: progress.drive(
+                Tween(begin: const Offset(0, 0.06), end: Offset.zero),
+              ),
+              child: child,
+            ),
+          );
+        },
       ),
     );
   }
@@ -444,20 +460,16 @@ class _HomeState extends State<Home> {
                                         ),
                                       ),
                                       IconButton(
-                                        tooltip: 'Mis favoritos',
-                                        onPressed: _openFavoritesScreen,
+                                        tooltip: 'Asistente de viajes IA',
+                                        onPressed: _openTravelAssistant,
                                         style: IconButton.styleFrom(
                                           backgroundColor: Colors.white
                                               .withValues(alpha: 0.22),
                                         ),
-                                        icon: Badge(
-                                          isLabelVisible: favIds.isNotEmpty,
-                                          label: Text('${favIds.length}'),
-                                          child: const Icon(
-                                            Icons.favorite_rounded,
-                                            color: Colors.white,
-                                            size: 20,
-                                          ),
+                                        icon: const Icon(
+                                          Icons.auto_awesome_rounded,
+                                          color: Colors.white,
+                                          size: 20,
                                         ),
                                       ),
                                     ],
@@ -555,17 +567,6 @@ class _HomeState extends State<Home> {
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                ),
-
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                    child: FilledButton.icon(
-                      onPressed: _openTravelAssistant,
-                      icon: const Icon(Icons.auto_awesome_outlined),
-                      label: const Text('Asistente de viajes'),
                     ),
                   ),
                 ),
@@ -839,37 +840,47 @@ class _HomeState extends State<Home> {
 
             if (isOwnerMode) {
               return Scaffold(
-                body: IndexedStack(
-                  index: _ownerTab,
+                body: Stack(
+                  fit: StackFit.expand,
                   children: [
-                    OwnerHotels(
-                      repository: _hotels,
-                      onAddHotel: _addHotel,
+                    _AnimatedTabPage(
+                      active: _ownerTab == 0,
+                      child: OwnerHotels(
+                        repository: _hotels,
+                        onAddHotel: _addHotel,
+                      ),
                     ),
-                    OwnerAllBookingsPage(repository: _hotels),
-                    WalletPage(
-                      repository: _hotels,
-                      walletStream: _ownerWallet,
-                      isHostMode: true,
+                    _AnimatedTabPage(
+                      active: _ownerTab == 1,
+                      child: OwnerAllBookingsPage(repository: _hotels),
                     ),
-                    ProfilePage(
-                      user: user,
-                      role: effectiveRole,
-                      repository: _hotels,
-                      profilePhotoStream: _ownerProfilePhoto,
-                      signingOut: _signingOut,
-                      savingRole: _savingRole,
-                      onSwitchRole: () => _switchRole(AccountRole.guest),
-                      onPublishTap: _addHotel,
-                      onSignOut: _signOut,
+                    _AnimatedTabPage(
+                      active: _ownerTab == 2,
+                      child: WalletPage(
+                        repository: _hotels,
+                        walletStream: _ownerWallet,
+                        isHostMode: true,
+                      ),
+                    ),
+                    _AnimatedTabPage(
+                      active: _ownerTab == 3,
+                      child: ProfilePage(
+                        user: user,
+                        role: effectiveRole,
+                        repository: _hotels,
+                        profilePhotoStream: _ownerProfilePhoto,
+                        signingOut: _signingOut,
+                        savingRole: _savingRole,
+                        onSwitchRole: () => _switchRole(AccountRole.guest),
+                        onPublishTap: _addHotel,
+                        onSignOut: _signOut,
+                      ),
                     ),
                   ],
                 ),
                 bottomNavigationBar: _DarkCurvedNavBar(
                   selectedIndex: _ownerTab,
                   onTap: (idx) => setState(() => _ownerTab = idx),
-                  actionLabel: 'Agregar alojamiento',
-                  onAction: _addHotel,
                   items: const [
                     (Icons.maps_home_work_rounded, 'Anuncios'),
                     (Icons.event_note_rounded, 'Reservas'),
@@ -882,37 +893,47 @@ class _HomeState extends State<Home> {
 
             return Scaffold(
               backgroundColor: AppTheme.surfaceSoft,
-              body: IndexedStack(
-                index: _guestTab,
+              body: Stack(
+                fit: StackFit.expand,
                 children: [
-                  _buildExploreTab(user),
-                  TripsPage(
-                    repository: _hotels,
-                    onExploreTap: () => setState(() => _guestTab = 0),
+                  _AnimatedTabPage(
+                    active: _guestTab == 0,
+                    child: _buildExploreTab(user),
                   ),
-                  WalletPage(
-                    repository: _hotels,
-                    walletStream: _guestWallet,
+                  _AnimatedTabPage(
+                    active: _guestTab == 1,
+                    child: TripsPage(
+                      repository: _hotels,
+                      onExploreTap: () => setState(() => _guestTab = 0),
+                    ),
                   ),
-                  ProfilePage(
-                    user: user,
-                    role: effectiveRole,
-                    repository: _hotels,
-                    profilePhotoStream: _guestProfilePhoto,
-                    signingOut: _signingOut,
-                    savingRole: _savingRole,
-                    onSwitchRole: () => _switchRole(AccountRole.owner),
-                    onPublishTap: _publishFromProfile,
-                    onOpenFavorites: _openFavoritesScreen,
-                    onSignOut: _signOut,
+                  _AnimatedTabPage(
+                    active: _guestTab == 2,
+                    child: WalletPage(
+                      repository: _hotels,
+                      walletStream: _guestWallet,
+                    ),
+                  ),
+                  _AnimatedTabPage(
+                    active: _guestTab == 3,
+                    child: ProfilePage(
+                      user: user,
+                      role: effectiveRole,
+                      repository: _hotels,
+                      profilePhotoStream: _guestProfilePhoto,
+                      signingOut: _signingOut,
+                      savingRole: _savingRole,
+                      onSwitchRole: () => _switchRole(AccountRole.owner),
+                      onPublishTap: _publishFromProfile,
+                      onOpenFavorites: _openFavoritesScreen,
+                      onSignOut: _signOut,
+                    ),
                   ),
                 ],
               ),
               bottomNavigationBar: _DarkCurvedNavBar(
                 selectedIndex: _guestTab,
                 onTap: (idx) => setState(() => _guestTab = idx),
-                actionLabel: 'Abrir asistente de viajes',
-                onAction: _openTravelAssistant,
                 items: const [
                   (Icons.home_rounded, 'Inicio'),
                   (Icons.shopping_bag_rounded, 'Viajes'),
@@ -1131,71 +1152,148 @@ class _CategoryChipPill extends StatelessWidget {
   }
 }
 
+class _AnimatedTabPage extends StatelessWidget {
+  const _AnimatedTabPage({required this.active, required this.child});
+
+  final bool active;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeFocus(
+      excluding: !active,
+      child: ExcludeSemantics(
+        excluding: !active,
+        child: IgnorePointer(
+          ignoring: !active,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeInOutCubic,
+            opacity: active ? 1 : 0,
+            child: AnimatedSlide(
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeInOutCubic,
+              offset: active ? Offset.zero : const Offset(0, 0.025),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _DarkCurvedNavBar extends StatelessWidget {
   const _DarkCurvedNavBar({
     required this.selectedIndex,
     required this.onTap,
     required this.items,
-    required this.actionLabel,
-    required this.onAction,
   });
 
   final int selectedIndex;
   final ValueChanged<int> onTap;
   final List<(IconData icon, String label)> items;
-  final String actionLabel;
-  final VoidCallback onAction;
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
       top: false,
-      minimum: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       child: Align(
         alignment: Alignment.bottomCenter,
         heightFactor: 1,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Stack(
-            alignment: Alignment.topCenter,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Material(
-                  color: AppTheme.brandDark,
-                  elevation: 4,
-                  borderRadius: BorderRadius.circular(23),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-                    child: Row(
-                      children: [
-                        for (var i = 0; i < items.length; i++) ...[
-                          if (i == items.length ~/ 2)
-                            const SizedBox(width: 54),
-                          Expanded(child: _destination(i)),
-                        ],
-                      ],
+          constraints: const BoxConstraints(maxWidth: 500),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const horizontalPad = 8.0;
+              const circleSize = 48.0;
+              final count = items.length;
+              final innerWidth = constraints.maxWidth - horizontalPad * 2;
+              final itemWidth = innerWidth / count;
+              final circleLeft =
+                  horizontalPad +
+                  selectedIndex * itemWidth +
+                  (itemWidth - circleSize) / 2;
+
+              return SizedBox(
+                height: 74,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.bottomCenter,
+                  children: [
+                    // Barra oscura flotante
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: 60,
+                      child: Material(
+                        color: AppTheme.brandDark,
+                        elevation: 8,
+                        shadowColor: Colors.black.withValues(alpha: 0.28),
+                        borderRadius: BorderRadius.circular(26),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: horizontalPad,
+                          ),
+                          child: Row(
+                            children: [
+                              for (var i = 0; i < count; i++)
+                                Expanded(child: _destination(i)),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+
+                    // Círculo rosado elevado que se desliza a la sección seleccionada
+                    AnimatedPositioned(
+                      duration: const Duration(milliseconds: 380),
+                      curve: Curves.easeInOutCubic,
+                      left: circleLeft,
+                      top: 0,
+                      width: circleSize,
+                      height: circleSize,
+                      child: IgnorePointer(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: AppTheme.brandRose,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: AppTheme.brandDark,
+                              width: 2.5,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppTheme.brandRose.withValues(
+                                  alpha: 0.35,
+                                ),
+                                blurRadius: 10,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: Center(
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 280),
+                              switchInCurve: Curves.easeInOut,
+                              switchOutCurve: Curves.easeInOut,
+                              child: Icon(
+                                items[selectedIndex].$1,
+                                key: ValueKey<int>(selectedIndex),
+                                color: AppTheme.brandWine,
+                                size: 23,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              SizedBox(
-                width: 49,
-                height: 49,
-                child: FloatingActionButton(
-                  heroTag: null,
-                  tooltip: actionLabel,
-                  backgroundColor: AppTheme.brandRose,
-                  foregroundColor: AppTheme.brandWine,
-                  shape: const CircleBorder(
-                    side: BorderSide(color: AppTheme.brandDark, width: 2),
-                  ),
-                  elevation: 2,
-                  onPressed: onAction,
-                  child: const Icon(Icons.add_rounded, size: 25),
-                ),
-              ),
-            ],
+              );
+            },
           ),
         ),
       ),
@@ -1205,28 +1303,39 @@ class _DarkCurvedNavBar extends StatelessWidget {
   Widget _destination(int index) {
     final (icon, label) = items[index];
     final selected = selectedIndex == index;
-    final color = selected ? AppTheme.brandBlue : Colors.white70;
     return Semantics(
       selected: selected,
       button: true,
       child: InkWell(
         onTap: () => onTap(index),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         child: SizedBox(
-          height: 48,
+          height: 60,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: color, size: 20),
-              const SizedBox(height: 3),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              // Cuando está seleccionada, el ícono sube al círculo rosado animado
+              AnimatedOpacity(
+                duration: const Duration(milliseconds: 160),
+                opacity: selected ? 0 : 1,
+                child: Icon(icon, color: Colors.white70, size: 20),
+              ),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 280),
+                curve: Curves.easeInOutCubic,
+                height: selected ? 8 : 3,
+              ),
+              AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 220),
                 style: TextStyle(
-                  color: color,
+                  color: selected ? AppTheme.brandRose : Colors.white70,
                   fontSize: 10.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                ),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
