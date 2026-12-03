@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#501318" />
+  <g transform="translate(116, 76)">
+    <path d="M 0,360 L 0,140 A 140,140 0 0 1 280,140 L 280,360 Z" fill="#F6EFE7" stroke="#421016" stroke-width="10" />
+    <clipPath id="archInner">
+      <path d="M 22,338 L 22,140 A 118,118 0 0 1 258,140 L 258,338 Z" />
+    </clipPath>
+    <g clip-path="url(#archInner)">
+      <circle cx="176" cy="115" r="24" fill="#D4AF37" />
+      <path d="M 0,223 L 95,130 L 168,194 L 224,151 L 280,216 L 280,360 L 0,360 Z" fill="#501318" />
+      <path d="M 0,245 Q 140,209 280,238 L 280,360 L 0,360 Z" fill="#2E544E" />
+      <path d="M 101,360 Q 185,295 126,241 Q 218,295 168,360 Z" fill="#F6EFE7" />
+    </g>
+    <path d="M 22,338 L 22,140 A 118,118 0 0 1 258,140 L 258,338 Z" fill="none" stroke="#B8924A" stroke-width="6" />
+  </g>
+</svg>

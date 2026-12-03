@@ -585,6 +585,157 @@ async function handleCheckoutReturn(req, res) {
 </html>`);
 }
 
+function buildOpenApiSpec(baseUrl) {
+  return {
+    openapi: '3.0.3',
+    info: {
+      title: 'Estancias & Hoteles · Stripe Backend API',
+      version: '1.0.0',
+      description:
+        'Backend en Vercel para pagos de prueba con Stripe Checkout y sincronización con Firebase.',
+    },
+    servers: [{ url: baseUrl }],
+    components: {
+      securitySchemes: {
+        FirebaseBearer: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+          description: 'Firebase ID Token del usuario autenticado.',
+        },
+      },
+    },
+    paths: {
+      '/health': {
+        get: {
+          summary: 'Estado del servidor',
+          responses: {
+            200: {
+              description: 'Servidor activo',
+              content: {
+                'application/json': {
+                  example: { ok: true },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/api/create-checkout': {
+        post: {
+          summary: 'Crear sesión de Stripe Checkout',
+          security: [{ FirebaseBearer: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['attemptId', 'hotelId', 'startDay', 'endDay', 'guests'],
+                  properties: {
+                    attemptId: { type: 'string', example: 'abc123attemptId456' },
+                    hotelId: { type: 'string', example: 'hotel_demo_1' },
+                    startDay: { type: 'integer', example: 20790 },
+                    endDay: { type: 'integer', example: 20793 },
+                    guests: { type: 'integer', example: 2 },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: { description: 'Sesión creada o recuperada' },
+            401: { description: 'Token de Firebase inválido o ausente' },
+            409: { description: 'Sin disponibilidad o conflicto de intento' },
+          },
+        },
+      },
+      '/api/checkout-status': {
+        get: {
+          summary: 'Consultar y sincronizar estado del pago',
+          security: [{ FirebaseBearer: [] }],
+          parameters: [
+            {
+              name: 'checkoutId',
+              in: 'query',
+              required: true,
+              schema: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+            },
+          ],
+          responses: {
+            200: { description: 'Estado actual de la reserva' },
+            401: { description: 'No autorizado' },
+            404: { description: 'Reserva no encontrada' },
+          },
+        },
+      },
+      '/api/checkout-return': {
+        get: {
+          summary: 'Página HTML de retorno desde Stripe Checkout',
+          parameters: [
+            {
+              name: 'status',
+              in: 'query',
+              schema: { type: 'string', enum: ['success', 'cancel'] },
+            },
+            { name: 'checkout_id', in: 'query', schema: { type: 'string' } },
+            { name: 'session_id', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: {
+            200: { description: 'Página HTML de confirmación o cancelación' },
+          },
+        },
+      },
+      '/api/webhook': {
+        post: {
+          summary: 'Webhook firmado de Stripe',
+          parameters: [
+            {
+              name: 'stripe-signature',
+              in: 'header',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            200: { description: 'Evento procesado' },
+            400: { description: 'Firma de Stripe inválida' },
+          },
+        },
+      },
+    },
+  };
+}
+
+function handleOpenApiJson(req, res) {
+  setCors(req, res);
+  return res.status(200).json(buildOpenApiSpec(resolveBaseUrl(req)));
+}
+
+function handleSwaggerDocs(req, res) {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.status(200).send(`<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>API Docs · Estancias &amp; Hoteles</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script>
+    window.ui = SwaggerUIBundle({
+      url: '/openapi.json',
+      dom_id: '#swagger-ui',
+      deepLinking: true
+    });
+  </script>
+</body>
+</html>`);
+}
+
 function enhanceResponse(res) {
   res.status = (code) => {
     res.statusCode = code;
@@ -607,6 +758,12 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/health') {
     return res.status(200).json({ ok: true });
+  }
+  if (url.pathname === '/openapi.json') {
+    return handleOpenApiJson(req, res);
+  }
+  if (url.pathname === '/docs' || url.pathname === '/') {
+    return handleSwaggerDocs(req, res);
   }
   if (url.pathname === '/api/create-checkout') {
     return handleCreateCheckout(req, res);

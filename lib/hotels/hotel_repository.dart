@@ -111,6 +111,7 @@ class FirestoreHotelRepository implements HotelRepository {
   static final Map<String, List<HotelBooking>> _sessionTrips = {};
   static final Map<String, String?> _sessionProfilePhotos = <String, String?>{};
   static final Map<String, Hotel> _sessionHotelExtras = <String, Hotel>{};
+  static final Map<String, int> _sessionHotelCreatedAt = <String, int>{};
   static final Map<String, WalletState> _sessionWallets =
       <String, WalletState>{};
   final StreamController<Set<String>> _localFavCtrl =
@@ -136,8 +137,34 @@ class FirestoreHotelRepository implements HotelRepository {
     return user.uid;
   }
 
+  static final Set<String> _ensuredProfileUids = <String>{};
+
   DocumentReference<Map<String, dynamic>> _profileFor(String uid) =>
       FirebaseFirestore.instance.collection('profiles').doc(uid);
+
+  Future<void> _ensureProfile(User user) async {
+    if (!_ensuredProfileUids.add(user.uid)) return;
+    try {
+      final docRef = _profileFor(user.uid);
+      final snap = await docRef.get();
+      final data = snap.data();
+      final email = (user.email ?? '').trim();
+      final name = (user.displayName ?? '').trim();
+      final needsWrite =
+          !snap.exists ||
+          (email.isNotEmpty && data?['email'] != email) ||
+          (name.isNotEmpty && data?['displayName'] != name);
+      if (!needsWrite) return;
+      await docRef.set({
+        if (!snap.exists) 'role': AccountRole.guest.name,
+        if (email.isNotEmpty) 'email': email,
+        if (name.isNotEmpty) 'displayName': name,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {
+      _ensuredProfileUids.remove(user.uid);
+    }
+  }
 
   @override
   Stream<AccountRole> watchRole() {
@@ -145,6 +172,7 @@ class FirestoreHotelRepository implements HotelRepository {
       if (user == null) {
         return Stream<AccountRole>.value(AccountRole.guest);
       }
+      unawaited(_ensureProfile(user));
       return _profileFor(user.uid).snapshots().map(
         (snapshot) => switch (snapshot.data()?['role']) {
           'owner' => AccountRole.owner,
@@ -558,9 +586,29 @@ class FirestoreHotelRepository implements HotelRepository {
   }
 
   Stream<List<Hotel>> _watchHotels(Query<Map<String, dynamic>> query) =>
-      query.snapshots().map(
-        (snapshot) => snapshot.docs.map(_hotelFromDoc).toList(),
-      );
+      query.snapshots().map((snapshot) {
+        final items = <({Hotel hotel, int createdAtMs})>[
+          for (final doc in snapshot.docs)
+            (
+              hotel: _hotelFromDoc(doc),
+              createdAtMs: _createdAtMs(doc),
+            ),
+        ];
+        items.sort((a, b) {
+          final byTime = b.createdAtMs.compareTo(a.createdAtMs);
+          if (byTime != 0) return byTime;
+          return a.hotel.name.toLowerCase().compareTo(
+            b.hotel.name.toLowerCase(),
+          );
+        });
+        return [for (final item in items) item.hotel];
+      });
+
+  int _createdAtMs(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final ts = doc.data()['createdAt'];
+    if (ts is Timestamp) return ts.millisecondsSinceEpoch;
+    return _sessionHotelCreatedAt[doc.id] ?? 0;
+  }
 
   Hotel _hotelFromDoc(QueryDocumentSnapshot<Map<String, dynamic>> document) {
     final data = document.data();
@@ -619,6 +667,7 @@ class FirestoreHotelRepository implements HotelRepository {
       ..._editableHotelFields(hotel),
       'rating': hotel.rating,
       'reviewCount': hotel.reviewCount,
+      'createdAt': FieldValue.serverTimestamp(),
     };
   }
 
@@ -652,6 +701,7 @@ class FirestoreHotelRepository implements HotelRepository {
         'nightlyRate': hotel.nightlyRate,
       });
       _sessionHotelExtras[ref.id] = hotel.copyWith(id: ref.id, ownerId: uid);
+      _sessionHotelCreatedAt[ref.id] = DateTime.now().millisecondsSinceEpoch;
       return;
     }
     try {
@@ -667,6 +717,7 @@ class FirestoreHotelRepository implements HotelRepository {
           'nightlyRate': hotel.nightlyRate,
         });
         _sessionHotelExtras[ref.id] = hotel.copyWith(id: ref.id, ownerId: uid);
+        _sessionHotelCreatedAt[ref.id] = DateTime.now().millisecondsSinceEpoch;
       } else {
         rethrow;
       }

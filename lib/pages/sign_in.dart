@@ -176,113 +176,129 @@ class _SignInState extends State<SignIn> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildImmersiveHeader(double headerMinHeight) {
+  Widget _buildHeroBackdrop({
+    required BorderRadius borderRadius,
+    required Widget child,
+  }) {
     return ClipRRect(
-      borderRadius: const BorderRadius.only(
-        bottomLeft: Radius.circular(32),
-        bottomRight: Radius.circular(32),
+      borderRadius: borderRadius,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: _ambientController,
+              builder: (context, inner) {
+                final t = _ambientController.value;
+                final scale = 1.0 + 0.06 * t;
+                final dx = (t - 0.5) * 14;
+                return Transform.translate(
+                  offset: Offset(dx, 0),
+                  child: Transform.scale(scale: scale, child: inner),
+                );
+              },
+              child: Image.asset(
+                'assets/images/login_bg.jpg',
+                fit: BoxFit.cover,
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.35),
+                    const Color(0xFF3B0D11).withValues(alpha: 0.55),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: _ambientController,
+              builder: (context, _) => CustomPaint(
+                painter: _TwinklingStarsPainter(_ambientController.value),
+              ),
+            ),
+          ),
+          child,
+        ],
       ),
-      child: Container(
-        width: double.infinity,
-        constraints: BoxConstraints(minHeight: headerMinHeight),
-        child: Stack(
+    );
+  }
+
+  Widget _buildHeroCopy({double titleSize = 31, double maxWidth = 440}) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: _staggered(
+        start: 0.0,
+        end: 0.65,
+        slideY: 16,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Positioned.fill(
-              child: AnimatedBuilder(
-                animation: _ambientController,
-                builder: (context, child) {
-                  final t = _ambientController.value;
-                  final scale = 1.0 + 0.06 * t;
-                  final dx = (t - 0.5) * 14;
-                  return Transform.translate(
-                    offset: Offset(dx, 0),
-                    child: Transform.scale(scale: scale, child: child),
-                  );
-                },
-                child: Image.asset(
-                  'assets/images/login_bg.jpg',
-                  fit: BoxFit.cover,
-                ),
+            Text(
+              'Encuentra tu\npróximo destino,',
+              style: TextStyle(
+                fontFamily: 'Georgia',
+                fontFamilyFallback: const ['Playfair Display', 'serif'],
+                fontSize: titleSize,
+                fontWeight: FontWeight.w700,
+                height: 1.12,
+                color: Colors.white,
+                letterSpacing: -0.4,
               ),
             ),
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black.withValues(alpha: 0.35),
-                      const Color(0xFF3B0D11).withValues(alpha: 0.55),
-                    ],
-                  ),
-                ),
+            const SizedBox(height: 2),
+            Text(
+              'en una sola app.',
+              style: TextStyle(
+                fontFamily: 'Georgia',
+                fontFamilyFallback: const ['Playfair Display', 'serif'],
+                fontSize: titleSize,
+                fontWeight: FontWeight.w700,
+                height: 1.12,
+                color: _goldWarm,
+                letterSpacing: -0.4,
               ),
             ),
-            Positioned.fill(
-              child: AnimatedBuilder(
-                animation: _ambientController,
-                builder: (context, _) => CustomPaint(
-                  painter: _TwinklingStarsPainter(_ambientController.value),
-                ),
-              ),
-            ),
-            SafeArea(
-              bottom: false,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 440),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(28, 22, 28, 66),
-                    child: _staggered(
-                      start: 0.0,
-                      end: 0.65,
-                      slideY: 16,
-                      child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Encuentra tu\npróximo destino,',
-                          style: TextStyle(
-                            fontFamily: 'Georgia',
-                            fontFamilyFallback: ['Playfair Display', 'serif'],
-                            fontSize: 31,
-                            fontWeight: FontWeight.w700,
-                            height: 1.12,
-                            color: Colors.white,
-                            letterSpacing: -0.4,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        const Text(
-                          'en una sola app.',
-                          style: TextStyle(
-                            fontFamily: 'Georgia',
-                            fontFamilyFallback: ['Playfair Display', 'serif'],
-                            fontSize: 31,
-                            fontWeight: FontWeight.w700,
-                            height: 1.12,
-                            color: _goldWarm,
-                            letterSpacing: -0.4,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          'Busca, reserva y gestiona tus estancias en tiempo real con ayuda de nuestro asistente.',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            height: 1.4,
-                            color: Colors.white.withValues(alpha: 0.85),
-                          ),
-                        ),
-                      ],
-                      ),
-                    ),
-                  ),
-                ),
+            const SizedBox(height: 14),
+            Text(
+              'Busca, reserva y gestiona tus estancias en tiempo real con ayuda de nuestro asistente.',
+              style: TextStyle(
+                fontSize: titleSize > 32 ? 15 : 13.5,
+                height: 1.45,
+                color: Colors.white.withValues(alpha: 0.88),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildImmersiveHeader(double headerMinHeight) {
+    return Container(
+      width: double.infinity,
+      constraints: BoxConstraints(minHeight: headerMinHeight),
+      child: _buildHeroBackdrop(
+        borderRadius: const BorderRadius.only(
+          bottomLeft: Radius.circular(32),
+          bottomRight: Radius.circular(32),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(28, 22, 28, 66),
+              child: _buildHeroCopy(),
+            ),
+          ),
         ),
       ),
     );
@@ -345,46 +361,141 @@ class _SignInState extends State<SignIn> with TickerProviderStateMixin {
     );
   }
 
+  Widget _buildFooter() {
+    return const Padding(
+      padding: EdgeInsets.only(top: 16, bottom: 12),
+      child: Text(
+        '© 2026 Estancias & Hoteles',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: _footerGray,
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWideLayout() {
+    return Row(
+      children: [
+        Expanded(
+          flex: 11,
+          child: SizedBox.expand(
+            child: _buildHeroBackdrop(
+              borderRadius: const BorderRadius.horizontal(
+                right: Radius.circular(36),
+              ),
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 48,
+                    vertical: 40,
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _buildHeroCopy(titleSize: 38, maxWidth: 480),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          flex: 10,
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 28),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 430),
+                child: _staggered(
+                  start: 0.14,
+                  end: 0.85,
+                  slideY: 22,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [_buildLoginCard(), _buildFooter()],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final screenHeight = MediaQuery.sizeOf(context).height;
-    final headerMinHeight = (screenHeight * 0.36).clamp(240.0, 315.0);
-
     return Scaffold(
       backgroundColor: AppTheme.surfaceSoft,
-      body: SingleChildScrollView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        child: Column(
-          children: [
-            _buildImmersiveHeader(headerMinHeight),
-            Transform.translate(
-              offset: const Offset(0, -40),
-              child: _staggered(
-                start: 0.16,
-                end: 0.85,
-                slideY: 26,
-                child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 430),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 22),
-                    child: Column(
-                      children: [
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(24),
-                            boxShadow: [
-                              BoxShadow(
-                                color: _nightBlue.withValues(alpha: 0.12),
-                                blurRadius: 28,
-                                offset: const Offset(0, 14),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 820) {
+            return _buildWideLayout();
+          }
+
+          final headerMinHeight = (constraints.maxHeight * 0.40).clamp(
+            245.0,
+            400.0,
+          );
+          return SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    children: [
+                      _buildImmersiveHeader(headerMinHeight),
+                      Transform.translate(
+                        offset: const Offset(0, -40),
+                        child: _staggered(
+                          start: 0.16,
+                          end: 0.85,
+                          slideY: 26,
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 440),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 22,
+                                ),
+                                child: _buildLoginCard(),
                               ),
-                            ],
+                            ),
                           ),
-                          child: Form(
+                        ),
+                      ),
+                    ],
+                  ),
+                  _buildFooter(),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildLoginCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: _nightBlue.withValues(alpha: 0.12),
+            blurRadius: 28,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      child: Form(
                             key: _formKey,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -578,28 +689,6 @@ class _SignInState extends State<SignIn> with TickerProviderStateMixin {
                                 ),
                               ],
                             ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        const Text(
-                          '© 2026 Estancias & Hoteles',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: _footerGray,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

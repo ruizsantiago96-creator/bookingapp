@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../hotels/hotel.dart';
 import '../hotels/hotel_repository.dart';
+import '../services/city_autocomplete_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/local_image_picker.dart';
 import '../widgets/listing_card.dart';
@@ -35,6 +38,9 @@ class _AddHotelState extends State<AddHotel> {
   late List<String> _photos;
   bool _saving = false;
   bool _pickingPhotos = false;
+  Timer? _locationDebounce;
+  List<String> _locationSuggestions = const [];
+  bool _searchingLocation = false;
   String? _saveError;
 
   bool get _isEditing => widget.existingHotel != null;
@@ -68,12 +74,47 @@ class _AddHotelState extends State<AddHotel> {
 
   @override
   void dispose() {
+    _locationDebounce?.cancel();
     _name.dispose();
     _location.dispose();
     _description.dispose();
     _rate.dispose();
     _cleaningFee.dispose();
     super.dispose();
+  }
+
+  void _onLocationChanged(String value) {
+    _locationDebounce?.cancel();
+    final q = value.trim();
+    if (q.length < 2) {
+      setState(() {
+        _locationSuggestions = const [];
+        _searchingLocation = false;
+      });
+      return;
+    }
+    setState(() {
+      _locationSuggestions = CityAutocompleteService.localMatches(q);
+      _searchingLocation = true;
+    });
+    _locationDebounce = Timer(const Duration(milliseconds: 320), () async {
+      final results = await CityAutocompleteService.search(q);
+      if (!mounted || _location.text.trim() != q) return;
+      setState(() {
+        _locationSuggestions = results;
+        _searchingLocation = false;
+      });
+    });
+  }
+
+  void _selectLocation(String value) {
+    _locationDebounce?.cancel();
+    setState(() {
+      _location.text = value;
+      _location.selection = TextSelection.collapsed(offset: value.length);
+      _locationSuggestions = const [];
+      _searchingLocation = false;
+    });
   }
 
   Future<void> _pickImages({int? replaceIndex}) async {
@@ -470,13 +511,70 @@ class _AddHotelState extends State<AddHotel> {
               TextFormField(
                 controller: _location,
                 enabled: !_saving,
-                decoration: const InputDecoration(
-                  labelText: 'Ubicación (Ciudad, Estado)',
+                onChanged: _onLocationChanged,
+                decoration: InputDecoration(
+                  labelText: 'Ubicación (Ciudad, País)',
+                  hintText: 'Ej. Cancún, México',
+                  suffixIcon: _searchingLocation
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : (_location.text.isNotEmpty
+                            ? IconButton(
+                                onPressed: _saving
+                                    ? null
+                                    : () => _selectLocation(''),
+                                icon: const Icon(Icons.clear, size: 18),
+                              )
+                            : const Icon(Icons.place_outlined)),
                 ),
                 maxLength: 160,
                 validator: (v) =>
                     (v ?? '').trim().isEmpty ? 'Completa este campo.' : null,
               ),
+              if (_locationSuggestions.isNotEmpty)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppTheme.borderLight),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.06),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < _locationSuggestions.length; i++) ...[
+                        if (i > 0) const Divider(height: 1),
+                        ListTile(
+                          dense: true,
+                          leading: const Icon(
+                            Icons.location_on_outlined,
+                            size: 18,
+                            color: AppTheme.brandWine,
+                          ),
+                          title: Text(
+                            _locationSuggestions[i],
+                            style: const TextStyle(fontSize: 13.5),
+                          ),
+                          onTap: () =>
+                              _selectLocation(_locationSuggestions[i]),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               const SizedBox(height: 8),
               TextFormField(
                 controller: _description,

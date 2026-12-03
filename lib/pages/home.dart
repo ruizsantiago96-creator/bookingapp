@@ -53,6 +53,70 @@ class _HomeState extends State<Home> {
     ('CDMX', 'Depas y suites', Icons.location_city_rounded, AppTheme.brandRose),
   ];
 
+  static String _normalizeCity(String input) {
+    const accents = {
+      'á': 'a',
+      'é': 'e',
+      'í': 'i',
+      'ó': 'o',
+      'ú': 'u',
+      'ü': 'u',
+      'ñ': 'n',
+    };
+    final lower = input.trim().toLowerCase();
+    final buffer = StringBuffer();
+    for (final rune in lower.runes) {
+      final ch = String.fromCharCode(rune);
+      buffer.write(accents[ch] ?? ch);
+    }
+    return buffer.toString();
+  }
+
+  List<(String city, String subtitle, IconData icon, Color tint)>
+  _destinationsFor(List<Hotel> allHotels) {
+    final result = List.of(_featuredPlaces);
+    final seen = {for (final p in result) _normalizeCity(p.$1)};
+    final counts = <String, int>{};
+    final samples = <String, Hotel>{};
+    final labels = <String, String>{};
+
+    for (final hotel in allHotels) {
+      final raw = hotel.location.split(',').first.trim();
+      if (raw.isEmpty) continue;
+      final key = _normalizeCity(raw);
+      if (seen.contains(key)) continue;
+      counts[key] = (counts[key] ?? 0) + 1;
+      samples.putIfAbsent(key, () => hotel);
+      labels.putIfAbsent(key, () => raw);
+    }
+
+    const palette = [
+      AppTheme.brandBlue,
+      AppTheme.brandWine,
+      AppTheme.brandRose,
+    ];
+    var colorIndex = result.length;
+    for (final key in labels.keys) {
+      final hotel = samples[key]!;
+      final count = counts[key] ?? 1;
+      final icon = switch (hotel.propertyType) {
+        PropertyType.cabin => Icons.cabin_rounded,
+        PropertyType.beachfront => Icons.beach_access_rounded,
+        PropertyType.boutiqueHotel => Icons.villa_rounded,
+        PropertyType.apartment => Icons.apartment_rounded,
+        PropertyType.house => Icons.home_rounded,
+        PropertyType.hotel => Icons.hotel_rounded,
+      };
+      result.add((
+        labels[key]!,
+        '$count ${count == 1 ? 'alojamiento' : 'alojamientos'}',
+        icon,
+        palette[colorIndex++ % palette.length],
+      ));
+    }
+    return result;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -698,15 +762,19 @@ class _HomeState extends State<Home> {
                     ),
                   ),
                   SliverToBoxAdapter(
-                    child: SizedBox(
-                      height: 136,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        itemCount: _featuredPlaces.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 14),
-                        itemBuilder: (context, i) {
-                          final place = _featuredPlaces[i];
+                    child: Builder(
+                      builder: (context) {
+                        final destinations = _destinationsFor(allHotels);
+                        return SizedBox(
+                          height: 136,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            itemCount: destinations.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 14),
+                            itemBuilder: (context, i) {
+                              final place = destinations[i];
                           final foreground = place.$4 == AppTheme.brandWine
                               ? Colors.white
                               : AppTheme.brandDark;
@@ -774,8 +842,10 @@ class _HomeState extends State<Home> {
                               ),
                             ),
                           );
-                        },
-                      ),
+                            },
+                          ),
+                        );
+                      },
                     ),
                   ),
 

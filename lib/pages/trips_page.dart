@@ -199,12 +199,17 @@ class TripsPage extends StatelessWidget {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                '${format(booking.checkIn)} – ${format(booking.checkOut)}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
+                              Expanded(
+                                child: Text(
+                                  '${format(booking.checkIn)} – ${format(booking.checkOut)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
+                              const SizedBox(width: 12),
                               Text(
                                 '${booking.guestsCount} ${booking.guestsCount == 1 ? 'huésped' : 'huéspedes'}',
                                 style: const TextStyle(
@@ -217,13 +222,18 @@ class TripsPage extends StatelessWidget {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                'Folio: ${booking.id}',
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  color: AppTheme.neutralGray,
+                              Expanded(
+                                child: Text(
+                                  'Folio: ${booking.id}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppTheme.neutralGray,
+                                  ),
                                 ),
                               ),
+                              const SizedBox(width: 12),
                               Text(
                                 'Total: ${booking.total} MXN',
                                 style: const TextStyle(
