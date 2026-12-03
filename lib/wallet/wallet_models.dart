@@ -1,3 +1,4 @@
+// Modelos heredados de la billetera (se conservan para compatibilidad con perfiles antiguos en Firestore).
 class WalletException implements Exception {
   const WalletException(this.message);
   final String message;

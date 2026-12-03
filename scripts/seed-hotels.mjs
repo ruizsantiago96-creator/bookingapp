@@ -1,3 +1,4 @@
+// Script de administración para limpiar la colección "hotels" y poblar 15 alojamientos en Firestore.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';

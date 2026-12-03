@@ -9,6 +9,7 @@ typedef TravelChatSession = ({
   List<TravelChatTurn> turns,
 });
 
+// Persistencia y agrupación por sesiones del historial del asistente IA en Firestore.
 class TravelChatHistory {
   TravelChatHistory() {
     final user = FirebaseAuth.instance.currentUser;

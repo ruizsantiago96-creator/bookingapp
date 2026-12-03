@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+// Tipos de alojamiento disponibles en la app (Casa, Depa, Cabaña, Playa, Hotel, Boutique).
 enum PropertyType {
   house(
     label: 'Casa entera',
@@ -58,6 +59,7 @@ enum PropertyType {
   }
 }
 
+// Catálogo fijo de amenidades (Wi-Fi, alberca, A/C, etc.) con su ícono y texto.
 class AvailableAmenities {
   static const List<(String id, String label, IconData icon)> catalog = [
     ('wifi', 'Wi‑Fi rápido', Icons.wifi),
@@ -80,6 +82,7 @@ class AvailableAmenities {
   }
 }
 
+// Modelo principal de un alojamiento: representa cada documento de la colección "hotels".
 class Hotel {
   const Hotel({
     this.id,

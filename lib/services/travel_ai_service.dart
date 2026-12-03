@@ -13,6 +13,7 @@ class TravelAISetupException implements Exception {
   const TravelAISetupException();
 }
 
+// Servicio del asistente de viajes con Gemini (Firebase AI Logic) y herramientas del catálogo.
 class TravelAIService {
   TravelAIService(this._repository);
 
@@ -58,6 +59,7 @@ class TravelAIService {
     }
   }
 
+  // Prepara la sesión de chat con Gemini (App Check es opcional salvo que REQUIRE_APP_CHECK=true).
   Future<ChatSession> _readyChat(List<TravelChatTurn> history) async {
     if (_session case final session?) return session;
     if (_requireAppCheck) {
@@ -73,6 +75,7 @@ class TravelAIService {
     return _session = _startChat(history);
   }
 
+  // Configura el modelo gemini-3.5-flash-lite con instrucciones del sistema y herramientas (function calling).
   ChatSession _startChat(List<TravelChatTurn> history) => FirebaseAI.googleAI()
       .generativeModel(
         model: 'gemini-3.5-flash-lite',

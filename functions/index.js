@@ -1,3 +1,4 @@
+// Cloud Functions de respaldo (para plan Blaze o emulador local): notificaciones push al crear/cancelar reservas.
 const { initializeApp } = require('firebase-admin/app');
 const { FieldValue, getFirestore } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');

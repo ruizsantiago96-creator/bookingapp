@@ -14,6 +14,7 @@ const _aiTeal = Color(0xFF2D859E);
 const _aiSageGreen = Color(0xFF83BE63);
 const _aiMint = Color(0xFFCDECC1);
 
+// Pantalla del asistente de viajes con IA (Gemini): esfera animada, conversación nueva e historial por sesiones.
 class TravelAIPage extends StatefulWidget {
   const TravelAIPage({super.key, required this.repository});
 

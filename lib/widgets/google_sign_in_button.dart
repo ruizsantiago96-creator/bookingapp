@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+// Botón reutilizable de "Continuar con Google" con ícono oficial y estilo blanco redondeado.
 class GoogleSignInButton extends StatelessWidget {
   const GoogleSignInButton({super.key, required this.onPressed});
 

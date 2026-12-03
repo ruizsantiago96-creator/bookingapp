@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../utils/local_image_picker.dart';
 import '../widgets/listing_card.dart';
 
+// Formulario para publicar un alojamiento nuevo o editar uno existente (incluye autocompletado de ciudades).
 class AddHotel extends StatefulWidget {
   const AddHotel({super.key, required this.repository, this.existingHotel});
 

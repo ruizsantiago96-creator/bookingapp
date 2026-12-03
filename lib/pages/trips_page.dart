@@ -4,6 +4,7 @@ import '../hotels/hotel_repository.dart';
 import '../theme/app_theme.dart';
 import '../widgets/listing_card.dart';
 
+// Pestaña "Viajes": muestra las reservas activas/confirmadas del huésped y oculta las canceladas.
 class TripsPage extends StatelessWidget {
   const TripsPage({
     super.key,

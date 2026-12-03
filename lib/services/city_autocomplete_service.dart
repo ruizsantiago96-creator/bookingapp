@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+// Autocompletado de ciudades gratuito usando OpenStreetMap Nominatim + lista local de respaldo.
 class CityAutocompleteService {
   static const List<String> _curated = [
     'Cancún, México',

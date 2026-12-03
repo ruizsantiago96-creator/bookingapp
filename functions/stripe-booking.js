@@ -1,3 +1,4 @@
+// Funciones de Stripe para emulador local / Cloud Functions (la versión en producción corre en stripe-backend/server.mjs).
 const { createHash } = require('node:crypto');
 const { FieldValue, getFirestore } = require('firebase-admin/firestore');
 const { defineSecret } = require('firebase-functions/params');

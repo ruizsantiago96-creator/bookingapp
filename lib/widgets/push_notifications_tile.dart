@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/push_notifications.dart';
 
+// Interruptor en Perfil para activar o desactivar notificaciones push en este dispositivo.
 class PushNotificationsTile extends StatefulWidget {
   const PushNotificationsTile({super.key, required this.enabled});
 

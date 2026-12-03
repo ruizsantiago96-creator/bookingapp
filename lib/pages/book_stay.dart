@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../wallet/wallet_models.dart';
 import 'wallet_page.dart';
 
+// Pantalla de "Confirmar y reservar": selecciona fechas, huéspedes y abre Stripe Checkout para pagar.
 class BookStay extends StatefulWidget {
   const BookStay({
     super.key,
@@ -29,30 +30,40 @@ class BookStay extends StatefulWidget {
 }
 
 class _BookStayState extends State<BookStay> {
+  // Streams en tiempo real: días ya ocupados del hotel y saldo (si no se usa Stripe).
   late final Stream<Set<int>> _unavailableStream;
   late final Stream<WalletState> _walletStream;
-  Set<int> _unavailableDays = const <int>{};
-  DateTimeRange? _range;
-  StayDates? _dates;
-  int _guests = 1;
-  String? _selectedCardId; // null => Pagar con Saldo de Billetera
-  String? _notice;
-  String? _confirmation;
-  bool _saving = false;
-  String? _stripeAttemptId;
-  Uri? _stripeCheckoutUrl;
-  int? _stripeAmount;
-  StreamSubscription<String?>? _stripeUpdates;
 
+  // Estado de la reserva que está armando el usuario en pantalla.
+  Set<int> _unavailableDays = const <int>{}; // Días ocupados que no se pueden elegir.
+  DateTimeRange? _range;                     // Rango visual de fechas elegidas.
+  StayDates? _dates;                         // Fechas convertidas a días enteros UTC.
+  int _guests = 1;                           // Cantidad de huéspedes seleccionados.
+  String? _selectedCardId;                   // null => Pagar con Saldo de Billetera (modo legacy).
+  String? _notice;                           // Mensaje de aviso o error mostrado en el banner rojo.
+  String? _confirmation;                     // Folio confirmado cuando Stripe termina el pago.
+  bool _saving = false;                      // true mientras hay una petición en curso (evita doble clic).
+
+  // Estado del intento de pago actual con Stripe Checkout.
+  String? _stripeAttemptId;                  // ID único del intento (evita cobrar doble si reintenta).
+  Uri? _stripeCheckoutUrl;                   // Link de checkout.stripe.com que abre la pasarela.
+  int? _stripeAmount;                        // Monto en centavos que devolvió el backend.
+  StreamSubscription<String?>? _stripeUpdates; // Suscripción que vigila cuándo se confirma el pago.
+
+  // Bloquea cambiar fechas/huéspedes mientras ya hay un pago en proceso.
   bool get _editingLocked => _saving || _stripeAttemptId != null;
 
   @override
   void initState() {
     super.initState();
+    // Se ejecuta 1 sola vez al abrir esta pantalla:
+    // 1. Escucha en tiempo real las noches ocupadas del hotel en Firestore.
     _unavailableStream = widget.repository.watchUnavailableDays(widget.hotel);
+    // 2. Si Stripe está activo no necesitamos leer la billetera antigua.
     _walletStream = StripeBookingSandbox.enabled
         ? Stream.value(const WalletState())
         : widget.repository.watchWallet();
+    // 3. Si venimos desde una propuesta del asistente IA, precargamos sus fechas.
     final initial = widget.initialRange;
     if (initial != null &&
         !initial.start.isBefore(DateUtils.dateOnly(DateTime.now()))) {
@@ -63,17 +74,21 @@ class _BookStayState extends State<BookStay> {
 
   @override
   void dispose() {
+    // Al cerrar la pantalla cancelamos el listener de Stripe para no fugar memoria.
     unawaited(_stripeUpdates?.cancel());
     super.dispose();
   }
 
+  // Reacciona cada vez que el backend reporta un cambio de estado del pago en Stripe.
   void _applyStripeStatus(String? status, String checkoutId) {
     if (!mounted) return;
     switch (status) {
       case 'confirmed':
+        // Pago exitoso: guardamos el folio para mostrar la pantalla de confirmación.
         setState(() => _confirmation = checkoutId);
       case 'expired':
       case 'failed':
+        // Pago expirado o fallido: limpiamos el intento para que pueda volver a intentar.
         setState(() {
           _stripeAttemptId = null;
           _stripeCheckoutUrl = null;
@@ -85,6 +100,10 @@ class _BookStayState extends State<BookStay> {
     }
   }
 
+  // Paso principal al tocar "Preparar pago de prueba":
+  // 1. Pide al backend en Vercel crear la sesión de Stripe Checkout.
+  // 2. Guarda el link (checkoutUrl) para abrir Stripe.
+  // 3. Empieza a escuchar el estado del pago hasta que Stripe confirme.
   Future<void> _startStripeCheckout() async {
     final dates = _dates;
     final hotelId = widget.hotel.id;
@@ -92,9 +111,11 @@ class _BookStayState extends State<BookStay> {
     setState(() {
       _saving = true;
       _notice = null;
+      // Genera un attemptId único si aún no había uno activo (idempotencia).
       _stripeAttemptId ??= StripeBookingSandbox.newAttemptId();
     });
     try {
+      // Llama por HTTP POST al backend en Vercel (/api/create-checkout).
       final checkout = await StripeBookingSandbox.create(
         attemptId: _stripeAttemptId!,
         hotelId: hotelId,
@@ -104,10 +125,12 @@ class _BookStayState extends State<BookStay> {
       if (!mounted) return;
       await _stripeUpdates?.cancel();
       if (!mounted) return;
+      // Si el intento ya estaba confirmado/expirado de antes, aplicamos ese estado directo.
       if (checkout.status != 'pending_payment') {
         _applyStripeStatus(checkout.status, checkout.id);
         return;
       }
+      // Guardamos el enlace de pago de Stripe para habilitar el botón "Abrir Stripe Checkout".
       setState(() {
         _stripeCheckoutUrl = checkout.url;
         _stripeAmount = checkout.amount;
@@ -117,6 +140,7 @@ class _BookStayState extends State<BookStay> {
       });
       await _stripeUpdates?.cancel();
       if (!mounted) return;
+      // Empieza a consultar /api/checkout-status cada 2 segundos hasta que cambie a confirmed.
       _stripeUpdates = StripeBookingSandbox.watchStatus(checkout.id).listen(
         (status) => _applyStripeStatus(status, checkout.id),
         onError: (Object error) {
@@ -128,6 +152,7 @@ class _BookStayState extends State<BookStay> {
         },
       );
     } on StripeCheckoutException catch (error) {
+      // Errores controlados que devolvió nuestro backend en Vercel (400, 401, 409, 500).
       if (mounted) {
         setState(() {
           _stripeAttemptId = null;

@@ -7,6 +7,7 @@ import '../auth/form_validators.dart';
 import '../theme/app_theme.dart';
 import '../widgets/google_sign_in_button.dart';
 
+// Pantalla de inicio de sesión con correo/contraseña, Google Sign-In y fondo animado de Santorini.
 class SignIn extends StatefulWidget {
   const SignIn({
     super.key,

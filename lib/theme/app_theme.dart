@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+// Tema visual centralizado de la app (paleta de colores y estilos de Material 3).
 class AppTheme {
   static const Color brandWine = Color(0xFF501318);
   static const Color brandBlue = Color(0xFFA6B8D0);

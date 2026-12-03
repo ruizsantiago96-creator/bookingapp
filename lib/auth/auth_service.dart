@@ -4,6 +4,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../services/push_notifications.dart';
 
+// Modelo simplificado del usuario autenticado (evita acoplar la UI directo a Firebase).
 class AuthUser {
   const AuthUser({required this.email, this.displayName});
 
@@ -11,6 +12,7 @@ class AuthUser {
   final String? displayName;
 }
 
+// Excepción controlada para mostrar errores de autenticación entendibles en pantalla.
 class AuthFailure implements Exception {
   const AuthFailure(this.message);
 
@@ -20,6 +22,7 @@ class AuthFailure implements Exception {
   String toString() => message;
 }
 
+// Contrato abstracto de autenticación (permite usar Firebase real o un mock en pruebas).
 abstract class AuthService {
   AuthUser? get currentUser;
   Stream<AuthUser?> get userChanges;
@@ -36,6 +39,7 @@ abstract class AuthService {
   Future<void> signOut();
 }
 
+// Implementación real de AuthService conectada a Firebase Auth y Google Sign-In.
 class FirebaseAuthService implements AuthService {
   FirebaseAuthService({FirebaseAuth? firebaseAuth})
     : _auth = firebaseAuth ?? FirebaseAuth.instance;

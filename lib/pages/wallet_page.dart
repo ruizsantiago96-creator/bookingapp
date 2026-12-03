@@ -5,6 +5,7 @@ import '../hotels/hotel_repository.dart';
 import '../theme/app_theme.dart';
 import '../wallet/wallet_models.dart';
 
+// Pantalla heredada de Billetera (ya no se muestra en la barra principal tras migrar los pagos a Stripe).
 class WalletPage extends StatefulWidget {
   const WalletPage({
     super.key,

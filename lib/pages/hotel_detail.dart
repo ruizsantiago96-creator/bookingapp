@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../widgets/listing_card.dart';
 import 'book_stay.dart';
 
+// Detalle completo de un alojamiento: galería, amenidades, anfitrión, favoritos y botón para reservar.
 class HotelDetail extends StatefulWidget {
   const HotelDetail({
     super.key,

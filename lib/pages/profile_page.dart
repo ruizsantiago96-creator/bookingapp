@@ -8,6 +8,7 @@ import '../utils/local_image_picker.dart';
 import '../widgets/listing_card.dart';
 import '../widgets/push_notifications_tile.dart';
 
+// Pestaña "Perfil": muestra datos del usuario, foto, cambio entre modo huésped/anfitrión y cerrar sesión.
 class ProfilePage extends StatefulWidget {
   const ProfilePage({
     super.key,

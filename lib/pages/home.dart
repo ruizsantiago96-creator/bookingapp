@@ -13,6 +13,8 @@ import 'profile_page.dart';
 import 'travel_ai_page.dart';
 import 'trips_page.dart';
 
+// Pantalla principal tras iniciar sesión: alterna entre el modo Huésped (Inicio, Viajes, Perfil)
+// y el modo Anfitrión (Anuncios, Reservas, Perfil), con buscador, filtros y destinos dinámicos.
 class Home extends StatefulWidget {
   const Home({super.key, this.authService, this.hotelRepository});
 

@@ -4,6 +4,7 @@ import '../hotels/hotel.dart';
 import '../theme/app_theme.dart';
 import '../widgets/listing_card.dart';
 
+// Pantalla de alojamientos guardados como favoritos por el huésped.
 class FavoritesPage extends StatelessWidget {
   const FavoritesPage({
     super.key,

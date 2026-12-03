@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../hotels/hotel_repository.dart';
 import '../widgets/google_sign_in_button.dart';
 
+// Pantalla de registro de cuenta nueva con nombre, correo, contraseña y acceso con Google.
 class SignUp extends StatefulWidget {
   const SignUp({
     super.key,

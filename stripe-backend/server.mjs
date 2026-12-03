@@ -13,6 +13,7 @@ const BOOKING_DATE_FORMAT = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 });
 
+// 1. Inicialización de Firebase Admin y cliente de Stripe
 function ensureFirebase() {
   if (getApps().length > 0) return;
   const rawJson = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
@@ -63,6 +64,7 @@ function getWebhookSecret() {
   return secret;
 }
 
+// 2. Validación de token Firebase, cotización y reserva temporal de noches
 async function verifyGuestToken(authHeader) {
   ensureFirebase();
   const match = /^Bearer\s+(.+)$/i.exec(authHeader || '');
@@ -288,6 +290,7 @@ async function settleCheckout(db, id, session, outcome) {
   });
 }
 
+// 3. Creación de sesión en Stripe Checkout y sincronización de estado
 async function createCheckoutForGuest({ uid, guestName, body, baseUrl }) {
   ensureFirebase();
   const db = getFirestore();
@@ -389,6 +392,7 @@ async function syncCheckoutStatus(checkoutId, uid) {
   return checkout.status;
 }
 
+// 4. Procesamiento de webhooks firmados por Stripe
 async function handleWebhook({ rawBody, signature }) {
   ensureFirebase();
   const db = getFirestore();
@@ -585,6 +589,7 @@ async function handleCheckoutReturn(req, res) {
 </html>`);
 }
 
+// 5. Documentación OpenAPI / Swagger UI y servidor HTTP principal
 function buildOpenApiSpec(baseUrl) {
   return {
     openapi: '3.0.3',

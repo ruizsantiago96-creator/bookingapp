@@ -1,3 +1,5 @@
+// Validadores reutilizables para los formularios de Login y Registro.
+// Devuelven null si el texto es válido, o un mensaje de error en español si falta algo.
 String? validateEmail(String? value) {
   final email = value?.trim() ?? '';
   if (email.isEmpty) return 'Escribe tu correo electrónico.';
@@ -7,6 +9,7 @@ String? validateEmail(String? value) {
   return null;
 }
 
+// Valida que la contraseña no esté vacía y tenga al menos 6 caracteres (mínimo de Firebase).
 String? validatePassword(String? value) {
   if (value == null || value.isEmpty) return 'Escribe tu contraseña.';
   if (value.length < 6) return 'Usa al menos 6 caracteres.';

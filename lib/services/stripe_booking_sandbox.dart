@@ -17,6 +17,7 @@ class StripeCheckoutException implements Exception {
   String toString() => message;
 }
 
+// Cliente de pagos con Stripe Checkout (conectado al backend en Vercel).
 class StripeBookingSandbox {
   /// Pasa tu URL pública de Vercel/Render con:
   /// `--dart-define=STRIPE_BACKEND_URL=https://tu-app.vercel.app`
@@ -60,6 +61,7 @@ class StripeBookingSandbox {
   static String newAttemptId() =>
       _firestore.collection('stripeBookingCheckouts').doc().id;
 
+  // Crea o recupera una sesión de pago en Stripe Checkout para la reserva actual.
   static Future<({String id, String status, Uri? url, int? amount})> create({
     required String attemptId,
     required String hotelId,
@@ -67,6 +69,7 @@ class StripeBookingSandbox {
     required int guests,
   }) async {
     if (cloudBackendEnabled) {
+      // Obtenemos el JWT (ID Token) de Firebase del usuario actual para que Vercel sepa quién paga.
       final token = await FirebaseAuth.instance.currentUser?.getIdToken();
       if (token == null || token.isEmpty) {
         throw const StripeCheckoutException(
@@ -74,6 +77,7 @@ class StripeBookingSandbox {
         );
       }
 
+      // Petición HTTP POST al endpoint /api/create-checkout enviando la reserva en JSON.
       final uri = Uri.parse('$cloudBackendUrl/api/create-checkout');
       final response = await http.post(
         uri,
@@ -136,6 +140,7 @@ class StripeBookingSandbox {
     );
   }
 
+  // Observa el estado del pago en tiempo real (polling al backend en la nube o Firestore local).
   static Stream<String?> watchStatus(String checkoutId) {
     if (!cloudBackendEnabled) {
       return _firestore
@@ -147,6 +152,7 @@ class StripeBookingSandbox {
     return _pollCloudStatus(checkoutId);
   }
 
+  // Consulta periódicamente (polling cada 2 s) el estado del pago en /api/checkout-status.
   static Stream<String?> _pollCloudStatus(String checkoutId) async* {
     final uri = Uri.parse(
       '$cloudBackendUrl/api/checkout-status?checkoutId=$checkoutId',
@@ -175,6 +181,7 @@ class StripeBookingSandbox {
     }
   }
 
+  // Abre la página segura de Stripe Checkout en otra pestaña (Web) o navegador externo (Android).
   static Future<bool> openCheckout(Uri url) => launchUrl(
     url,
     mode: kIsWeb ? LaunchMode.platformDefault : LaunchMode.externalApplication,

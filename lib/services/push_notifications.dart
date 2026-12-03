@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'stripe_booking_sandbox.dart';
 
+// Servicio para activar, registrar y desactivar notificaciones push con Firebase Cloud Messaging (FCM).
 class PushNotifications {
   static const _registrationKey = 'booking_push_registration';
   static const _webVapidKey = String.fromEnvironment('FCM_WEB_VAPID_KEY');

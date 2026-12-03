@@ -12,6 +12,7 @@ import 'theme/app_theme.dart';
 
 final _messengerKey = GlobalKey<ScaffoldMessengerState>();
 
+// Punto de entrada de la app: inicializa Firebase, emuladores opcionales y notificaciones push.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final options = DefaultFirebaseOptions.currentPlatform;
@@ -29,6 +30,7 @@ Future<void> main() async {
   }
 }
 
+// Escucha notificaciones push en primer plano y las muestra en un SnackBar.
 Future<void> _listenForPushNotifications() async {
   try {
     if (!await FirebaseMessaging.instance.isSupported()) return;
@@ -52,6 +54,7 @@ Future<void> _listenForPushNotifications() async {
   }
 }
 
+// Widget raíz: configura el tema visual y delega la sesión a AuthGate.
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 

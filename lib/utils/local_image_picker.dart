@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:image_picker/image_picker.dart';
 
+// Utilidad para seleccionar fotos de la galería, redimensionarlas y convertirlas a base64 ligero.
 Future<List<String>> pickCompressedImages({
   bool allowMultiple = true,
   int maxDimension = 520,

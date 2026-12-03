@@ -17,6 +17,7 @@ Uint8List? tryDecodeDataImage(String? value) {
   }
 }
 
+// Widget para mostrar la foto principal de un alojamiento (soporta URL de red, base64 o respaldo).
 class PropertyPhoto extends StatelessWidget {
   const PropertyPhoto({
     super.key,
@@ -102,6 +103,7 @@ class PropertyPhoto extends StatelessWidget {
   }
 }
 
+// Tarjeta reutilizable de alojamiento con foto, precio por noche, calificación y botón de favorito.
 class ListingCard extends StatefulWidget {
   const ListingCard({
     super.key,

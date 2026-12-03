@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../hotels/hotel.dart';
@@ -6,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/listing_card.dart';
 import 'add_hotel.dart';
 
+// Pestaña "Anuncios" del modo anfitrión: lista, edita y elimina los alojamientos del dueño.
 class OwnerHotels extends StatefulWidget {
   const OwnerHotels({super.key, required this.repository, this.onAddHotel});
 
@@ -231,6 +234,7 @@ class _OwnerHotelsState extends State<OwnerHotels> {
   }
 }
 
+// Pestaña "Reservas" del modo anfitrión: muestra la tarjeta Stripe · Ingresos y las propiedades del dueño.
 class OwnerAllBookingsPage extends StatelessWidget {
   const OwnerAllBookingsPage({super.key, required this.repository});
 
@@ -257,7 +261,14 @@ class OwnerAllBookingsPage extends StatelessWidget {
                 'Toca cualquiera de tus propiedades para revisar folios, llegadas e ingresos.',
                 style: TextStyle(color: AppTheme.neutralGray),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
+              if (hotels.isNotEmpty) ...[
+                _OwnerStripeEarningsCard(
+                  hotels: hotels,
+                  repository: repository,
+                ),
+                const SizedBox(height: 20),
+              ],
               if (hotels.isEmpty)
                 const Text('Publica un alojamiento para ver sus reservas aquí.')
               else
@@ -297,6 +308,7 @@ class OwnerAllBookingsPage extends StatelessWidget {
   }
 }
 
+// Detalle de reservas recibidas y disponibilidad por fecha de un alojamiento específico.
 class HotelBookingsScreen extends StatelessWidget {
   const HotelBookingsScreen({
     super.key,
@@ -361,6 +373,27 @@ class HotelBookingsScreen extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 12),
+                                if (booking.paymentProvider == 'stripe') ...[
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFEDE9FE),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Text(
+                                      'Stripe',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF5B21B6),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 8,
@@ -394,11 +427,21 @@ class HotelBookingsScreen extends StatelessWidget {
                             Text(
                               'Llegada: ${format(booking.checkIn)} · Salida: ${format(booking.checkOut)}',
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 6),
                             Text(
-                              'Total: ${booking.total} MXN',
+                              'Ingreso para ti: ${booking.subtotal + booking.cleaningFee} MXN',
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
+                                color: AppTheme.brandWine,
+                              ),
+                            ),
+                            Text(
+                              booking.serviceFee > 0
+                                  ? 'Pagado en app/Stripe: ${booking.total} MXN (comisión: ${booking.serviceFee} MXN)'
+                                  : 'Total pagado: ${booking.total} MXN',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: AppTheme.neutralGray,
                               ),
                             ),
                           ],
@@ -469,6 +512,217 @@ class _ListingAvailabilityState extends State<_ListingAvailability> {
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+class _OwnerStripeEarningsCard extends StatefulWidget {
+  const _OwnerStripeEarningsCard({
+    required this.hotels,
+    required this.repository,
+  });
+
+  final List<Hotel> hotels;
+  final HotelRepository repository;
+
+  @override
+  State<_OwnerStripeEarningsCard> createState() =>
+      _OwnerStripeEarningsCardState();
+}
+
+class _OwnerStripeEarningsCardState extends State<_OwnerStripeEarningsCard> {
+  final Map<String, StreamSubscription<List<HotelBooking>>> _subs = {};
+  final Map<String, List<HotelBooking>> _byHotel = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _syncSubscriptions();
+  }
+
+  @override
+  void didUpdateWidget(covariant _OwnerStripeEarningsCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncSubscriptions();
+  }
+
+  void _syncSubscriptions() {
+    final activeIds = <String>{
+      for (final hotel in widget.hotels)
+        if (hotel.id != null) hotel.id!,
+    };
+    final removed = _subs.keys.where((id) => !activeIds.contains(id)).toList();
+    for (final id in removed) {
+      unawaited(_subs.remove(id)?.cancel());
+      _byHotel.remove(id);
+    }
+    for (final hotel in widget.hotels) {
+      final id = hotel.id;
+      if (id == null || _subs.containsKey(id)) continue;
+      _subs[id] = widget.repository.watchHotelBookings(hotel).listen(
+        (list) {
+          if (!mounted) return;
+          setState(() => _byHotel[id] = list);
+        },
+        onError: (_) {},
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final sub in _subs.values) {
+      unawaited(sub.cancel());
+    }
+    _subs.clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    var netEarnings = 0;
+    var platformFees = 0;
+    var confirmedCount = 0;
+    var stripeCount = 0;
+
+    for (final list in _byHotel.values) {
+      for (final booking in list) {
+        if (booking.isCancelled) continue;
+        confirmedCount += 1;
+        netEarnings += booking.subtotal + booking.cleaningFee;
+        platformFees += booking.serviceFee;
+        if (booking.paymentProvider == 'stripe') stripeCount += 1;
+      }
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF421016), Color(0xFF252327)],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppTheme.brandWine.withValues(alpha: 0.24),
+            blurRadius: 20,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.credit_card_rounded,
+                      size: 14,
+                      color: Color(0xFFD4AF37),
+                    ),
+                    SizedBox(width: 6),
+                    Text(
+                      'STRIPE · INGRESOS',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.0,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              Icon(
+                Icons.contactless_rounded,
+                color: Colors.white.withValues(alpha: 0.72),
+                size: 22,
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Text(
+            'Monto acumulado para ti',
+            style: TextStyle(
+              fontSize: 12.5,
+              color: Colors.white.withValues(alpha: 0.76),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '\$$netEarnings MXN',
+            style: const TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+              letterSpacing: -0.5,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              _CardStat(label: 'Confirmadas', value: '$confirmedCount'),
+              const SizedBox(width: 18),
+              _CardStat(label: 'Vía Stripe', value: '$stripeCount'),
+              const SizedBox(width: 18),
+              _CardStat(label: 'Comisión app', value: '\$$platformFees MXN'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CardStat extends StatelessWidget {
+  const _CardStat({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              color: Colors.white.withValues(alpha: 0.68),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFFF6EFE7),
+            ),
+          ),
+        ],
       ),
     );
   }

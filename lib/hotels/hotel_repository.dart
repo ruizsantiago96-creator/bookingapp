@@ -6,6 +6,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../wallet/wallet_models.dart';
 import 'hotel.dart';
 
+// Contrato del Patrón Repositorio: define todas las operaciones de datos de hoteles,
+// reservas, favoritos y perfil sin importar si vienen de Firestore o de un mock de prueba.
 abstract class HotelRepository {
   Future<void> addHotel(Hotel hotel);
   Future<void> updateHotel(Hotel hotel);
@@ -36,8 +38,10 @@ abstract class HotelRepository {
   Stream<List<HotelBooking>> watchHotelBookings(Hotel hotel);
 }
 
+// Rol activo del usuario dentro de la app: huésped (guest) o anfitrión (owner).
 enum AccountRole { guest, owner }
 
+// Modelo de una reserva confirmada o cancelada (con fechas, huéspedes, tarifas y proveedor de pago).
 class HotelBooking {
   const HotelBooking({
     required this.id,
@@ -81,6 +85,7 @@ class HotelBooking {
   final String? paymentProvider;
 }
 
+// Rango de fechas de una estancia representado como días enteros UTC desde 1970 (máximo 14 noches).
 class StayDates {
   StayDates(DateTime checkIn, DateTime checkOut)
     : startDay = calendarDay(checkIn),
@@ -101,10 +106,12 @@ class StayDates {
       Duration.millisecondsPerDay;
 }
 
+// Excepción que se lanza cuando alguien intenta reservar fechas ya ocupadas.
 class StayUnavailable implements Exception {
   const StayUnavailable();
 }
 
+// Implementación real de HotelRepository conectada a Cloud Firestore en tiempo real.
 class FirestoreHotelRepository implements HotelRepository {
   static bool _legacyRulesDetected = false;
   static final Set<String> _sessionFavorites = <String>{};
@@ -142,6 +149,7 @@ class FirestoreHotelRepository implements HotelRepository {
   DocumentReference<Map<String, dynamic>> _profileFor(String uid) =>
       FirebaseFirestore.instance.collection('profiles').doc(uid);
 
+  // Crea o actualiza automáticamente el documento profiles/{uid} al iniciar sesión.
   Future<void> _ensureProfile(User user) async {
     if (!_ensuredProfileUids.add(user.uid)) return;
     try {
@@ -570,6 +578,7 @@ class FirestoreHotelRepository implements HotelRepository {
     }
   }
 
+  // Escucha el catálogo completo de hoteles en tiempo real, ordenados por creación más reciente.
   @override
   Stream<List<Hotel>> watchHotels() {
     return FirebaseAuth.instance.authStateChanges().asyncExpand(
@@ -689,6 +698,7 @@ class FirestoreHotelRepository implements HotelRepository {
     };
   }
 
+  // Publica un alojamiento nuevo en Firestore (con respaldo si las reglas aún son antiguas).
   @override
   Future<void> addHotel(Hotel hotel) async {
     final uid = _userId;
@@ -852,6 +862,7 @@ class FirestoreHotelRepository implements HotelRepository {
     );
   }
 
+  // Escucha en tiempo real las reservas recibidas por un alojamiento específico.
   @override
   Stream<List<HotelBooking>> watchHotelBookings(Hotel hotel) {
     final hotelId = hotel.id;
