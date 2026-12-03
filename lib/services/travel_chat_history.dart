@@ -3,6 +3,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 typedef TravelChatTurn = ({String question, String answer});
 
+typedef TravelChatSession = ({
+  String title,
+  DateTime? updatedAt,
+  List<TravelChatTurn> turns,
+});
+
 class TravelChatHistory {
   TravelChatHistory() {
     final user = FirebaseAuth.instance.currentUser;
@@ -28,6 +34,55 @@ class TravelChatHistory {
         })
           (question: question, answer: answer),
     ];
+  }
+
+  Future<List<TravelChatSession>> loadSessions() async {
+    final result = await _turns
+        .orderBy('createdAt', descending: true)
+        .limit(60)
+        .get();
+
+    final entries = <({TravelChatTurn turn, DateTime? at})>[];
+    for (final doc in result.docs.reversed) {
+      final data = doc.data();
+      final question = data['question'];
+      final answer = data['answer'];
+      if (question is! String || answer is! String) continue;
+      final createdAt = data['createdAt'];
+      final at = createdAt is Timestamp ? createdAt.toDate() : null;
+      entries.add((turn: (question: question, answer: answer), at: at));
+    }
+
+    if (entries.isEmpty) return const <TravelChatSession>[];
+
+    const sessionGap = Duration(minutes: 20);
+    final sessions = <TravelChatSession>[];
+    var currentTurns = <TravelChatTurn>[];
+    DateTime? lastAt;
+
+    void flush() {
+      if (currentTurns.isEmpty) return;
+      sessions.add((
+        title: currentTurns.first.question,
+        updatedAt: lastAt,
+        turns: List<TravelChatTurn>.unmodifiable(currentTurns),
+      ));
+      currentTurns = <TravelChatTurn>[];
+    }
+
+    for (final entry in entries) {
+      if (currentTurns.isNotEmpty &&
+          lastAt != null &&
+          entry.at != null &&
+          entry.at!.difference(lastAt) > sessionGap) {
+        flush();
+      }
+      currentTurns.add(entry.turn);
+      lastAt = entry.at ?? lastAt;
+    }
+    flush();
+
+    return sessions.reversed.toList(growable: false);
   }
 
   String newTurnId() => _turns.doc().id;
